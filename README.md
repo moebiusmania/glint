@@ -88,3 +88,8 @@ setting (`sync_effects_enabled` in its config) alone.
   keeps its own effect. Glint re-reads a device when you select it, so its
   cards show what the hardware has. The switch is the daemon's, so it also
   applies to other OpenRazer apps.
+
+## License
+
+Glint is free software, licensed under the GNU Affero General Public License,
+version 3 or (at your option) any later version. See [LICENSE](LICENSE).
