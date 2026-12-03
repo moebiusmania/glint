@@ -209,7 +209,8 @@ export component AppWindow inherits Window {
     in property <bool> show-brightness;
     in property <float> brightness; // 0..100
     in property <string> brightness-hint;
-    in property <string> card-error;
+    // One error line shared by every tab; cleared on tab change and device select.
+    in-out property <string> card-error;
     callback pick-effect(FxKind);
     callback set-random(bool);
     callback set-speed(int);
@@ -259,6 +260,8 @@ export component AppWindow inherits Window {
     default-font-size: 14px;
 
     changed tab => {
+        // An error belongs to the tab that caused it.
+        root.card-error = "";
         if (root.tab == TabId.key-editor) {
             root.editor-opened();
         }
