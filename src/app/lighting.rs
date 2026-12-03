@@ -184,9 +184,11 @@ impl App {
         let _ = slint::spawn_local(async move {
             let mut sent = Vec::new();
             let result = send_to(&daemon, &serial, &zones, &next, target, &mut sent).await;
-            if result.is_err() {
+            let current = lv::rolls_back(app.lighting.borrow().get(&serial), &next);
+            if result.is_err() && current {
                 // Best effort: put back the zones that took the new setting, so
-                // the hardware matches the reverted cards.
+                // the hardware matches the reverted cards. Skipped when a newer
+                // change replaced `next`: rolling back would overwrite it.
                 let undo: Vec<Zone> = sent.into_iter().map(|i| zones[i].clone()).collect();
                 let _ = send_to(&daemon, &serial, &undo, &prev, target, &mut Vec::new()).await;
             }

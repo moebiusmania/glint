@@ -76,6 +76,13 @@ impl LightingUi {
     }
 }
 
+/// After a multi-zone change to `next` failed part-way: whether to put the
+/// zones that took it back to the previous setting. Only while `next` is still
+/// the device's state (`current`); otherwise a newer change owns the hardware.
+pub fn rolls_back(current: Option<&LightingUi>, next: &LightingUi) -> bool {
+    current == Some(next)
+}
+
 /// Single / Random sub-choice.
 pub fn show_variant(kind: EffectKind) -> bool {
     matches!(kind, EffectKind::Breathing | EffectKind::Starlight | EffectKind::Ripple)
@@ -257,6 +264,18 @@ mod tests {
         let newer = ui.clone();
         assert!(!ui.revert_if_current(&prev, &next));
         assert_eq!(ui, newer);
+    }
+
+    #[test]
+    fn hardware_rollback_only_while_current() {
+        let prev = LightingUi::seed(&kb(zs(None, None)));
+        let mut next = prev.clone();
+        next.setting.kind = Spectrum;
+        assert!(rolls_back(Some(&next), &next));
+        let mut newer = next.clone();
+        newer.setting.kind = Off; // a newer change owns the hardware now
+        assert!(!rolls_back(Some(&newer), &next));
+        assert!(!rolls_back(None, &next), "device gone");
     }
 
     #[test]
