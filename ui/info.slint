@@ -1,0 +1,84 @@
+// Device tab (identity rows), empty state and the placeholder for unbuilt tabs.
+
+import { Theme } from "theme.slint";
+
+export struct InfoRow {
+    key: string,
+    value: string,
+}
+
+export component InfoTab inherits HorizontalLayout {
+    in property <[InfoRow]> rows;
+    alignment: start;
+    Rectangle {
+        max-width: 640px;
+        horizontal-stretch: 1;
+        border-radius: 6px;
+        background: Theme.card;
+        border-width: 1px;
+        border-color: Theme.card-border;
+        VerticalLayout {
+            padding-top: 8px;
+            padding-bottom: 8px;
+            padding-left: 22px;
+            padding-right: 22px;
+            for row[i] in root.rows: Rectangle {
+                HorizontalLayout {
+                    padding-top: 14px;
+                    padding-bottom: 14px;
+                    spacing: 20px;
+                    Text {
+                        text: row.key;
+                        font-size: 14px;
+                        color: Theme.muted;
+                        horizontal-stretch: 1;
+                    }
+                    Text {
+                        text: row.value;
+                        font-size: 14px;
+                        font-weight: 500;
+                        color: Theme.text;
+                        horizontal-alignment: right;
+                    }
+                }
+                if i < root.rows.length - 1: Rectangle {
+                    y: parent.height - 1px;
+                    height: 1px;
+                    background: Theme.window-border;
+                }
+            }
+        }
+    }
+}
+
+export component EmptyState inherits VerticalLayout {
+    in property <string> title;
+    in property <string> detail;
+    alignment: center;
+    spacing: 8px;
+    Text {
+        text: root.title;
+        horizontal-alignment: center;
+        font-family: Theme.heading-font;
+        font-weight: 600;
+        font-size: 24px;
+        color: Theme.text;
+    }
+    Text {
+        text: root.detail;
+        horizontal-alignment: center;
+        font-size: 14px;
+        color: Theme.muted;
+    }
+}
+
+export component Placeholder inherits VerticalLayout {
+    in property <string> section;
+    alignment: center;
+    Text {
+        text: root.section + " controls are coming in a later build.";
+        horizontal-alignment: center;
+        font-size: 14px;
+        color: Theme.muted;
+    }
+}

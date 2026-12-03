@@ -1,1 +1,140 @@
-export component AppWindow inherits Window {}
+import { Theme } from "theme.slint";
+import { TitleBar, ResizeHandles } from "chrome.slint";
+import { DeviceItem, DeviceRail } from "rail.slint";
+import { TabId, TabItem, Header } from "header.slint";
+import { InfoRow, InfoTab, EmptyState, Placeholder } from "info.slint";
+
+export { DeviceItem, TabId, TabItem, InfoRow }
+
+component MainArea inherits Rectangle {
+    in property <bool> has-device;
+    in property <string> empty-title;
+    in property <string> empty-detail;
+    in property <string> device-name;
+    in property <string> device-type;
+    in property <[TabItem]> tabs;
+    in-out property <TabId> tab;
+    in property <[InfoRow]> info;
+
+    horizontal-stretch: 1;
+    background: Theme.bg;
+    clip: true;
+
+    // Canvas: radial-gradient(900px 420px at 50% 34%, #151517 0%, #0b0b0c 70%).
+    // Slint gradients are circular and centred, so a circle is placed at that point.
+    Rectangle {
+        width: 1000px;
+        height: 1000px;
+        x: (parent.width - self.width) / 2;
+        y: parent.height * 0.34 - self.height / 2;
+        background: @radial-gradient(circle, #151517 0%, #0b0b0c 70%);
+    }
+
+    if !root.has-device: EmptyState {
+        title: root.empty-title;
+        detail: root.empty-detail;
+    }
+
+    if root.has-device: VerticalLayout {
+        padding-top: 28px;
+        padding-bottom: 32px;
+        padding-left: 36px;
+        padding-right: 36px;
+        spacing: 22px;
+        Header {
+            device-type: root.device-type;
+            device-name: root.device-name;
+            tabs: root.tabs;
+            tab <=> root.tab;
+        }
+        if root.tab == TabId.device: InfoTab {
+            rows: root.info;
+        }
+        if root.tab == TabId.lighting: Placeholder { section: "Lighting"; }
+        if root.tab == TabId.key-editor: Placeholder { section: "Key editor"; }
+        if root.tab == TabId.performance: Placeholder { section: "Performance"; }
+        Rectangle {
+            vertical-stretch: 1;
+        }
+    }
+}
+
+export component AppWindow inherits Window {
+    in property <[DeviceItem]> devices;
+    in property <string> daemon-title;
+    in property <string> daemon-detail;
+    in property <bool> daemon-running;
+    in property <string> device-name;
+    in property <string> device-type;
+    in property <[TabItem]> tabs;
+    in-out property <TabId> tab;
+    in property <[InfoRow]> info;
+    // `maximized` is the Window's builtin, kept in sync with the window manager by Slint.
+
+    callback select-device(string);
+    callback retry-daemon();
+    callback start-drag();
+    callback start-resize(int /* 0..7: N NE E SE S SW W NW */);
+    callback minimize();
+    callback toggle-maximize();
+    callback close-window(); // `close` would shadow the Window's builtin function
+
+    title: "Glint";
+    icon: @image-url("../assets/glint.svg");
+    no-frame: true;
+    preferred-width: 1440px;
+    preferred-height: 900px;
+    min-width: 960px;
+    min-height: 640px;
+    background: transparent;
+    default-font-family: Theme.body-font;
+    default-font-size: 14px;
+
+    Rectangle {
+        background: Theme.bg;
+        border-radius: root.maximized ? 0px : 10px;
+        clip: true;
+
+        VerticalLayout {
+            TitleBar {
+                maximized: root.maximized;
+                start-drag => { root.start-drag(); }
+                minimize => { root.minimize(); }
+                toggle-maximize => { root.toggle-maximize(); }
+                close => { root.close-window(); }
+            }
+            HorizontalLayout {
+                vertical-stretch: 1;
+                DeviceRail {
+                    devices: root.devices;
+                    daemon-title: root.daemon-title;
+                    daemon-detail: root.daemon-detail;
+                    daemon-running: root.daemon-running;
+                    select-device(serial) => { root.select-device(serial); }
+                    retry-daemon => { root.retry-daemon(); }
+                }
+                MainArea {
+                    has-device: root.devices.length > 0;
+                    empty-title: root.daemon-running ? "No Razer devices found" : root.daemon-title;
+                    empty-detail: root.daemon-detail;
+                    device-name: root.device-name;
+                    device-type: root.device-type;
+                    tabs: root.tabs;
+                    tab <=> root.tab;
+                    info: root.info;
+                }
+            }
+        }
+    }
+
+    // Window border drawn over the clipped content so it stays crisp at the corners.
+    Rectangle {
+        border-radius: root.maximized ? 0px : 10px;
+        border-width: 1px;
+        border-color: Theme.window-border;
+    }
+
+    if !root.maximized: ResizeHandles {
+        start-resize(dir) => { root.start-resize(dir); }
+    }
+}

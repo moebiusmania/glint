@@ -1,0 +1,91 @@
+// Device header: type line, device name and the segmented section tabs.
+
+import { Theme } from "theme.slint";
+import { Pressable } from "pressable.slint";
+
+export enum TabId { lighting, key-editor, performance, device }
+
+export struct TabItem {
+    id: TabId,
+    label: string,
+}
+
+component TabButton inherits Pressable {
+    in property <string> text;
+    in property <bool> selected;
+    label: root.text;
+    checkable: true;
+    checked: root.selected;
+    border-width: 1px;
+    border-color: root.hovered && !root.selected ? #5a5a5e : transparent;
+    background: root.selected ? Theme.accent : transparent;
+    HorizontalLayout {
+        padding-left: 18px;
+        padding-right: 18px;
+        padding-top: 9px;
+        padding-bottom: 9px;
+        Text {
+            text: root.text;
+            font-weight: 600;
+            font-size: 14px;
+            color: root.selected ? #000000 : Theme.soft;
+        }
+    }
+}
+
+export component Tabs inherits Rectangle {
+    in property <[TabItem]> tabs;
+    in-out property <TabId> current;
+
+    border-radius: 8px;
+    background: Theme.card;
+    border-width: 1px;
+    border-color: Theme.window-border;
+    accessible-role: tab-list;
+    accessible-label: "Device sections";
+
+    HorizontalLayout {
+        padding: 4px;
+        spacing: 4px;
+        for t in root.tabs: TabButton {
+            text: t.label;
+            selected: t.id == root.current;
+            clicked => { root.current = t.id; }
+        }
+    }
+}
+
+export component Header inherits HorizontalLayout {
+    in property <string> device-type;
+    in property <string> device-name;
+    in property <[TabItem]> tabs;
+    in-out property <TabId> tab;
+
+    spacing: 20px;
+    VerticalLayout {
+        alignment: end;
+        spacing: 6px;
+        horizontal-stretch: 1;
+        Text {
+            text: root.device-type;
+            font-size: 13px;
+            color: Theme.muted;
+        }
+        Text {
+            text: root.device-name.to-uppercase();
+            font-family: Theme.heading-font;
+            font-weight: 700;
+            font-size: 44px;
+            color: Theme.text;
+            overflow: elide;
+            accessible-role: text;
+        }
+    }
+    VerticalLayout {
+        alignment: end;
+        Tabs {
+            tabs: root.tabs;
+            current <=> root.tab;
+        }
+    }
+}

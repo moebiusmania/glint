@@ -1,0 +1,8 @@
+[Desktop Entry]
+Type=Application
+Name=Glint
+Comment=Configure Razer devices
+Exec=glint
+Icon=glint
+Categories=Settings;HardwareSettings;
+StartupWMClass=glint

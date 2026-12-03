@@ -1,0 +1,54 @@
+// A focusable, keyboard-operable button surface: every clickable control builds on it.
+
+import { Theme } from "theme.slint";
+
+export component Pressable inherits FocusScope {
+    in property <string> label;
+    in property <bool> checkable;
+    in property <bool> checked;
+    in property <brush> background: transparent;
+    in property <brush> border-color: transparent;
+    in property <length> border-width: 0px;
+    in property <length> border-radius: 6px;
+    out property <bool> hovered: touch.has-hover;
+    callback clicked();
+
+    accessible-role: button;
+    accessible-label: root.label;
+    accessible-checkable: root.checkable;
+    accessible-checked: root.checked;
+    accessible-action-default => { root.clicked(); }
+
+    key-pressed(event) => {
+        if (event.text == " " || event.text == Key.Return) {
+            root.clicked();
+            return accept;
+        }
+        reject
+    }
+
+    Rectangle {
+        background: root.background;
+        border-color: root.border-color;
+        border-width: root.border-width;
+        border-radius: root.border-radius;
+    }
+
+    touch := TouchArea {
+        mouse-cursor: pointer;
+        clicked => { root.clicked(); }
+    }
+
+    @children
+
+    // Focus ring, only for keyboard focus (clicks don't move focus here).
+    Rectangle {
+        x: -3px;
+        y: -3px;
+        width: parent.width + 6px;
+        height: parent.height + 6px;
+        border-radius: root.border-radius + 3px;
+        border-width: root.has-focus ? 2px : 0px;
+        border-color: Theme.accent;
+    }
+}

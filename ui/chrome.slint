@@ -1,0 +1,148 @@
+// Custom window chrome: title bar with window buttons, and edge resize handles.
+
+import { Theme } from "theme.slint";
+import { Pressable } from "pressable.slint";
+
+component Logo inherits Rectangle {
+    width: 22px;
+    height: 18px;
+    Path {
+        width: 100%;
+        height: 100%;
+        viewbox-width: 22;
+        viewbox-height: 18;
+        commands: "M2 17 8 1h3L5 17zM9 17l6-16h3l-6 16z";
+        fill: Theme.accent;
+    }
+    Path {
+        width: 100%;
+        height: 100%;
+        viewbox-width: 22;
+        viewbox-height: 18;
+        commands: "M16 17l2.5-6.5h3L19 17z";
+        fill: Theme.text;
+    }
+}
+
+component WindowButton inherits Pressable {
+    in property <bool> danger;
+    in property <string> glyph;
+    property <color> ink: root.hovered && root.danger ? white : Theme.chrome-glyph;
+    width: 46px;
+    border-radius: 0px;
+    background: !root.hovered ? transparent : root.danger ? Theme.danger : Theme.hover;
+    Path {
+        width: 10px;
+        height: 10px;
+        viewbox-width: 10;
+        viewbox-height: 10;
+        commands: root.glyph;
+        stroke: root.ink;
+        stroke-width: 1.4px;
+        fill: transparent;
+    }
+}
+
+export component TitleBar inherits Rectangle {
+    in property <bool> maximized;
+    callback start-drag();
+    callback minimize();
+    callback toggle-maximize();
+    callback close();
+
+    height: 44px;
+    background: Theme.chrome;
+
+    // Drag region behind everything: a move starts the drag, so double-click still registers.
+    drag := TouchArea {
+        property <bool> dragging;
+        pointer-event(event) => {
+            if (event.kind == PointerEventKind.down) {
+                self.dragging = false;
+            }
+        }
+        moved => {
+            if (self.pressed && !self.dragging) {
+                self.dragging = true;
+                root.start-drag();
+            }
+        }
+        double-clicked => { root.toggle-maximize(); }
+    }
+
+    HorizontalLayout {
+        padding-left: 16px;
+        spacing: 12px;
+        VerticalLayout {
+            alignment: center;
+            Logo { }
+        }
+        Text {
+            text: "GLINT";
+            vertical-alignment: center;
+            font-family: Theme.heading-font;
+            font-weight: 700;
+            font-size: 15px;
+            letter-spacing: 1.2px;
+            color: Theme.text;
+        }
+        Rectangle {
+            horizontal-stretch: 1;
+        }
+        HorizontalLayout {
+            spacing: 0px;
+            WindowButton {
+                label: "Minimize";
+                glyph: "M0 5h10";
+                clicked => { root.minimize(); }
+            }
+            WindowButton {
+                label: root.maximized ? "Restore" : "Maximize";
+                glyph: root.maximized ? "M2.7 .7h6.6v6.6M.7 2.7h6.6v6.6H.7z" : "M.7 .7h8.6v8.6H.7z";
+                clicked => { root.toggle-maximize(); }
+            }
+            WindowButton {
+                label: "Close";
+                danger: true;
+                glyph: "M1 1l8 8M9 1 1 9";
+                clicked => { root.close(); }
+            }
+        }
+    }
+
+    Rectangle {
+        y: parent.height - 1px;
+        height: 1px;
+        background: Theme.divider;
+    }
+}
+
+component Handle inherits TouchArea {
+    in property <int> dir;
+    callback start-resize(int);
+    pointer-event(event) => {
+        if (event.kind == PointerEventKind.down && event.button == PointerEventButton.left) {
+            root.start-resize(root.dir);
+        }
+    }
+}
+
+// Directions: 0..7 = N NE E SE S SW W NW.
+export component ResizeHandles inherits Rectangle {
+    callback start-resize(int);
+    property <length> edge: 6px;
+    property <length> corner: 12px;
+
+    Handle { dir: 0; mouse-cursor: n-resize; x: root.corner; y: 0; width: root.width - 2 * root.corner; height: root.edge; start-resize(d) => { root.start-resize(d); } }
+    Handle { dir: 4; mouse-cursor: s-resize; x: root.corner; y: root.height - root.edge; width: root.width - 2 * root.corner; height: root.edge; start-resize(d) => { root.start-resize(d); } }
+    Handle { dir: 2; mouse-cursor: e-resize; x: root.width - root.edge; y: root.corner; width: root.edge; height: root.height - 2 * root.corner; start-resize(d) => { root.start-resize(d); } }
+    Handle { dir: 6; mouse-cursor: w-resize; x: 0; y: root.corner; width: root.edge; height: root.height - 2 * root.corner; start-resize(d) => { root.start-resize(d); } }
+    Handle { dir: 1; mouse-cursor: ne-resize; x: root.width - root.corner; y: 0; width: root.corner; height: root.edge; start-resize(d) => { root.start-resize(d); } }
+    Handle { dir: 1; mouse-cursor: ne-resize; x: root.width - root.edge; y: 0; width: root.edge; height: root.corner; start-resize(d) => { root.start-resize(d); } }
+    Handle { dir: 3; mouse-cursor: se-resize; x: root.width - root.corner; y: root.height - root.edge; width: root.corner; height: root.edge; start-resize(d) => { root.start-resize(d); } }
+    Handle { dir: 3; mouse-cursor: se-resize; x: root.width - root.edge; y: root.height - root.corner; width: root.edge; height: root.corner; start-resize(d) => { root.start-resize(d); } }
+    Handle { dir: 5; mouse-cursor: sw-resize; x: 0; y: root.height - root.edge; width: root.corner; height: root.edge; start-resize(d) => { root.start-resize(d); } }
+    Handle { dir: 5; mouse-cursor: sw-resize; x: 0; y: root.height - root.corner; width: root.edge; height: root.corner; start-resize(d) => { root.start-resize(d); } }
+    Handle { dir: 7; mouse-cursor: nw-resize; x: 0; y: 0; width: root.corner; height: root.edge; start-resize(d) => { root.start-resize(d); } }
+    Handle { dir: 7; mouse-cursor: nw-resize; x: 0; y: 0; width: root.edge; height: root.corner; start-resize(d) => { root.start-resize(d); } }
+}
