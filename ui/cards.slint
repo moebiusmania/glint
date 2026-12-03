@@ -57,6 +57,30 @@ component Chip inherits Pressable {
     }
 }
 
+// A chip that only states the current effect: styled as a selected Chip, but
+// not focusable or clickable.
+component ChipLabel inherits Rectangle {
+    in property <string> text;
+    accessible-role: AccessibleRole.text;
+    accessible-label: root.text;
+    min-height: 40px;
+    border-radius: 6px;
+    border-width: 1px;
+    border-color: Theme.accent;
+    background: Theme.accent;
+    HorizontalLayout {
+        padding-left: 14px;
+        padding-right: 14px;
+        Text {
+            text: root.text;
+            vertical-alignment: center;
+            font-weight: 600;
+            font-size: 13px;
+            color: #000000;
+        }
+    }
+}
+
 // Secondary choice (variant, speed, direction): the selected one has an accent border.
 component OptionButton inherits Pressable {
     in property <string> text;
@@ -99,7 +123,7 @@ export component EffectCard inherits Card {
     in property <bool> wave-r2l;
     in property <bool> show-variant;
     in property <bool> show-speed;
-    // Key editor: one fixed "Custom per-key" chip, plus Fill all and Clear.
+    // Key editor: a fixed "Custom per-key" label, Fill all and Clear, and the painting hint.
     in property <bool> editing;
     callback pick-effect(FxKind);
     callback set-random(bool);
@@ -119,12 +143,18 @@ export component EffectCard inherits Card {
     }
     if root.editing: FlexboxLayout {
         spacing: 8px;
-        Chip { text: "Custom per-key"; selected: true; }
+        ChipLabel { text: "Custom per-key"; }
     }
     if root.editing: FlexboxLayout {
         spacing: 10px;
         OptionButton { text: "Fill all"; clicked => { root.fill-all(); } }
         OptionButton { text: "Clear"; clicked => { root.clear-all(); } }
+    }
+    if root.editing: Text {
+        text: "Click keys to paint them with the brush colour. Click again to clear.";
+        wrap: word-wrap;
+        font-size: 13px;
+        color: Theme.muted;
     }
     if root.show-variant && !root.editing: OptionRow {
         title: "Colour";

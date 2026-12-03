@@ -110,7 +110,7 @@ component LightingTab inherits VerticalLayout {
         }
         if root.show-brightness: BrightnessCard {
             brightness: root.brightness;
-            hint: root.editing ? "Click keys to paint them with the brush colour. Click again to clear." : root.brightness-hint;
+            hint: root.brightness-hint;
             released(v) => { root.brightness-released(v); }
         }
     }
