@@ -92,14 +92,17 @@ pub fn shows_random(s: &EffectSetting) -> bool {
     show_variant(s.kind) && s.variant == Variant::Random
 }
 
+/// Whether the Lighting tab offers a colour. Custom's colours are per key and
+/// set in the Key editor (it keeps its own brush card), so none here.
 pub fn show_colour(s: &EffectSetting) -> bool {
-    uses_colour(s.kind, s.variant)
+    s.kind != EffectKind::Custom && uses_colour(s.kind, s.variant)
 }
 
 /// Shown in place of the swatches when the effect has no colour.
 pub fn no_colour_msg(kind: EffectKind) -> &'static str {
     match kind {
         EffectKind::Off => "Lighting is off for this device.",
+        EffectKind::Custom => "Per-key colours are set in the Key editor.",
         _ => "This effect cycles through colours, so it has no single colour.",
     }
 }
@@ -310,6 +313,15 @@ mod tests {
         assert_eq!(no_colour_msg(Off), "Lighting is off for this device.");
         assert_eq!(no_colour_msg(Spectrum), "This effect cycles through colours, so it has no single colour.");
         assert_eq!(no_colour_msg(Breathing), "This effect cycles through colours, so it has no single colour.");
+    }
+
+    #[test]
+    fn custom_hides_colour_card() {
+        // The Lighting tab sends nothing for Custom, so it must not offer a colour.
+        let mut s = LightingUi::seed(&kb(zs(None, None))).setting;
+        s.kind = Custom;
+        assert!(!show_colour(&s));
+        assert_eq!(no_colour_msg(Custom), "Per-key colours are set in the Key editor.");
     }
 
     #[test]
