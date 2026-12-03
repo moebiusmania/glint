@@ -52,7 +52,14 @@ impl App {
     fn wire_actions(&self, w: &AppWindow) {
         let app = self.clone();
         w.on_select_device(move |serial| {
-            app.state.borrow_mut().selected = Some(serial.to_string());
+            {
+                let mut s = app.state.borrow_mut();
+                // Clicking the selected device again keeps its tab and cards.
+                if s.selected.as_deref() == Some(serial.as_str()) {
+                    return;
+                }
+                s.selected = Some(serial.to_string());
+            }
             if let Some(w) = app.window.upgrade() {
                 w.set_card_error(SharedString::new());
             }
