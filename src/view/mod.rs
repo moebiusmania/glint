@@ -1,5 +1,6 @@
 //! App state and pure view derivations (no Slint, no D-Bus).
 
+pub mod editor;
 pub mod lighting;
 
 use crate::daemon::DeviceInfo;

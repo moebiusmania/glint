@@ -31,6 +31,17 @@ impl LightingUi {
         }
     }
 
+    /// Seed again from fresh hardware state, keeping a Custom selection: the
+    /// daemon never reports `custom` (setCustom isn't remembered, so getEffect
+    /// keeps the last named effect), so Glint's own record is all there is.
+    pub fn reseed(d: &DeviceInfo, prev: Option<&LightingUi>) -> LightingUi {
+        let mut ui = LightingUi::seed(d);
+        if prev.is_some_and(|p| p.setting.kind == EffectKind::Custom) {
+            ui.setting.kind = EffectKind::Custom;
+        }
+        ui
+    }
+
     pub fn zones<'a>(&self, caps: &'a Capabilities) -> Vec<&'a Zone> {
         self.selected_zones.iter().filter_map(|&i| caps.zones.get(i)).collect()
     }
@@ -198,6 +209,18 @@ mod tests {
     fn seed_random_variant_kept() {
         let ui = LightingUi::seed(&kb(zs(Some((Starlight, Variant::Random)), None)));
         assert_eq!((ui.setting.kind, ui.setting.variant), (Starlight, Variant::Random));
+    }
+
+    #[test]
+    fn reseed_keeps_custom() {
+        // After setCustom the daemon still reports the last named effect.
+        let k = kb(zs(Some((Static, Variant::Single)), Some([255, 0, 0])));
+        let mut prev = LightingUi::seed(&k);
+        assert_eq!(LightingUi::reseed(&k, Some(&prev)).setting.kind, Static);
+        prev.setting.kind = Custom;
+        let ui = LightingUi::reseed(&k, Some(&prev));
+        assert_eq!((ui.setting.kind, ui.setting.colour), (Custom, [255, 0, 0]));
+        assert_eq!(LightingUi::reseed(&k, None).setting.kind, Static);
     }
 
     #[test]

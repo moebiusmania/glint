@@ -29,6 +29,10 @@ component LightingTab inherits VerticalLayout {
     in property <float> brightness;
     in property <string> brightness-hint;
     in property <string> card-error;
+    // Key editor: the same layout, painting the keys with the brush colour.
+    in property <bool> editing;
+    in property <color> brush;
+    in property <string> brush-hex;
     callback pick-effect(FxKind);
     callback set-random(bool);
     callback set-speed(int);
@@ -37,6 +41,11 @@ component LightingTab inherits VerticalLayout {
     callback pick-hex(string);
     callback toggle-zone(string);
     callback brightness-released(float);
+    callback key-clicked(int /*row*/, int /*col*/);
+    callback fill-all();
+    callback clear-all();
+    callback pick-brush(color);
+    callback pick-brush-hex(string);
 
     spacing: 16px;
     alignment: start;
@@ -47,6 +56,8 @@ component LightingTab inherits VerticalLayout {
         wave-r2l: root.wave-r2l;
         colour: root.colour;
         brightness: root.brightness;
+        editing: root.editing;
+        key-clicked(r, c) => { root.key-clicked(r, c); }
     }
     if !root.is-keyboard: MouseStage {
         zones: root.zones;
@@ -67,22 +78,38 @@ component LightingTab inherits VerticalLayout {
             wave-r2l: root.wave-r2l;
             show-variant: root.show-variant;
             show-speed: root.show-speed;
+            editing: root.editing;
             pick-effect(k) => { root.pick-effect(k); }
             set-random(r) => { root.set-random(r); }
             set-speed(s) => { root.set-speed(s); }
             set-wave-r2l(d) => { root.set-wave-r2l(d); }
+            fill-all => { root.fill-all(); }
+            clear-all => { root.clear-all(); }
         }
         ColourCard {
-            show-colour: root.show-colour;
+            title: root.editing ? "Brush colour" : "Colour";
+            show-colour: root.editing || root.show-colour;
             no-colour-msg: root.no-colour-msg;
-            colour: root.colour;
-            colour-hex: root.colour-hex;
-            pick-colour(c) => { root.pick-colour(c); }
-            pick-hex(h) => { root.pick-hex(h); }
+            colour: root.editing ? root.brush : root.colour;
+            colour-hex: root.editing ? root.brush-hex : root.colour-hex;
+            pick-colour(c) => {
+                if (root.editing) {
+                    root.pick-brush(c);
+                } else {
+                    root.pick-colour(c);
+                }
+            }
+            pick-hex(h) => {
+                if (root.editing) {
+                    root.pick-brush-hex(h);
+                } else {
+                    root.pick-hex(h);
+                }
+            }
         }
         if root.show-brightness: BrightnessCard {
             brightness: root.brightness;
-            hint: root.brightness-hint;
+            hint: root.editing ? "Click keys to paint them with the brush colour. Click again to clear." : root.brightness-hint;
             released(v) => { root.brightness-released(v); }
         }
     }
@@ -141,11 +168,11 @@ component MainArea inherits Rectangle {
             if root.tab == TabId.device: InfoTab {
                 rows: root.info;
             }
-            if root.tab == TabId.key-editor: Placeholder { section: "Key editor"; }
             if root.tab == TabId.performance: Placeholder { section: "Performance"; }
-            // Tab content supplied by AppWindow (the Lighting tab), which stretches itself.
+            // Tab content supplied by AppWindow (the Lighting tab, also used as the
+            // Key editor), which stretches itself.
             @children
-            if root.tab != TabId.lighting: Rectangle {
+            if root.tab != TabId.lighting && root.tab != TabId.key-editor: Rectangle {
                 vertical-stretch: 1;
             }
         }
@@ -192,6 +219,16 @@ export component AppWindow inherits Window {
     callback toggle-zone(string);
     callback brightness-released(float);
 
+    // Key editor tab.
+    in property <color> brush;
+    in property <string> brush-hex;
+    callback editor-opened(); // the Key editor tab became current
+    callback key-clicked(int /*row*/, int /*col*/);
+    callback fill-all();
+    callback clear-all();
+    callback pick-brush(color);
+    callback pick-brush-hex(string); // invalid input is ignored
+
     callback select-device(string);
     callback retry-daemon();
     callback start-drag();
@@ -210,6 +247,12 @@ export component AppWindow inherits Window {
     background: transparent;
     default-font-family: Theme.body-font;
     default-font-size: 14px;
+
+    changed tab => {
+        if (root.tab == TabId.key-editor) {
+            root.editor-opened();
+        }
+    }
 
     Rectangle {
         background: Theme.bg;
@@ -244,8 +287,8 @@ export component AppWindow inherits Window {
                     tab <=> root.tab;
                     info: root.info;
 
-                    // Lighting tab, scrollable when the window is short.
-                    if root.tab == TabId.lighting && root.devices.length > 0: flick := Flickable {
+                    // Lighting and Key editor tabs, scrollable when the window is short.
+                    if (root.tab == TabId.lighting || root.tab == TabId.key-editor) && root.devices.length > 0: flick := Flickable {
                         vertical-stretch: 1;
                         content-width: self.width;
                         content-height: max(self.height, lighting.preferred-height);
@@ -270,6 +313,9 @@ export component AppWindow inherits Window {
                             brightness: root.brightness;
                             brightness-hint: root.brightness-hint;
                             card-error: root.card-error;
+                            editing: root.tab == TabId.key-editor;
+                            brush: root.brush;
+                            brush-hex: root.brush-hex;
                             pick-effect(k) => { root.pick-effect(k); }
                             set-random(r) => { root.set-random(r); }
                             set-speed(s) => { root.set-speed(s); }
@@ -278,6 +324,11 @@ export component AppWindow inherits Window {
                             pick-hex(h) => { root.pick-hex(h); }
                             toggle-zone(id) => { root.toggle-zone(id); }
                             brightness-released(v) => { root.brightness-released(v); }
+                            key-clicked(r, c) => { root.key-clicked(r, c); }
+                            fill-all => { root.fill-all(); }
+                            clear-all => { root.clear-all(); }
+                            pick-brush(c) => { root.pick-brush(c); }
+                            pick-brush-hex(h) => { root.pick-brush-hex(h); }
                         }
                     }
                 }

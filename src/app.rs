@@ -1,5 +1,6 @@
 //! Wiring between the Slint window, the app state and the daemon.
 
+mod editor;
 mod lighting;
 
 use crate::{AppWindow, DeviceItem, InfoRow, TabId, TabItem};
@@ -21,6 +22,8 @@ struct App {
     daemon: Rc<RefCell<Option<Daemon>>>,
     /// Lighting tab state per device serial.
     lighting: Rc<RefCell<HashMap<String, LightingUi>>>,
+    /// Key editor state (painting, brush) per keyboard serial.
+    editors: Rc<RefCell<HashMap<String, editor::Editor>>>,
 }
 
 pub fn run(window: AppWindow) -> Result<(), slint::PlatformError> {
@@ -29,10 +32,12 @@ pub fn run(window: AppWindow) -> Result<(), slint::PlatformError> {
         state: Rc::default(),
         daemon: Rc::default(),
         lighting: Rc::default(),
+        editors: Rc::default(),
     };
     wire_chrome(&window);
     app.wire_actions(&window);
     app.wire_lighting(&window);
+    app.wire_editor(&window);
     app.push();
     let starter = app.clone();
     slint::spawn_local(async move { starter.start().await }).map_err(|e| slint::PlatformError::Other(e.to_string()))?;
@@ -124,6 +129,7 @@ impl App {
     fn push(&self) {
         let Some(w) = self.window.upgrade() else { return };
         self.sync_lighting();
+        self.sync_editors();
         let s = self.state.borrow();
         let (title, detail) = view::daemon_line(&s.status, s.devices.len());
         w.set_daemon_title(title.into());

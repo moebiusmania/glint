@@ -6,20 +6,27 @@
 //! original setting, even on failure. Run with `just live`.
 use glint::daemon::{Daemon, DeviceInfo};
 use glint::model::effect::{EffectKind, EffectSetting, Speed, Variant, WaveDir};
+use glint::model::paint::Painting;
+use glint::view::editor;
 use glint::view::lighting::LightingUi;
+use std::sync::{Mutex, MutexGuard};
 use zbus::block_on;
 
 const KEYBOARD: &str = "PM2502F89300202";
 const MOUSE: &str = "PM2003H14433498";
 const GREEN: [u8; 3] = [68, 214, 44];
 
+/// Tests share the keyboard and the daemon-wide sync flag, so they run one at a time.
+static LOCK: Mutex<()> = Mutex::new(());
+
 /// Puts every zone of `serial` back to static green at its original brightness,
-/// then restores the daemon's effect sync.
+/// then restores the daemon's effect sync. Holds `LOCK` until restored.
 struct Restore {
     daemon: Daemon,
     device: DeviceInfo,
     bus: zbus::Connection,
     sync: bool,
+    _lock: MutexGuard<'static, ()>,
 }
 
 async fn set_sync(bus: &zbus::Connection, on: bool) {
@@ -45,6 +52,7 @@ impl Drop for Restore {
 /// Connect, load the device and turn effect sync off. The guard must be dropped
 /// outside `block_on`, so this runs before the test body enters it.
 fn connect(serial: &str) -> (Daemon, DeviceInfo, Restore) {
+    let lock = LOCK.lock().unwrap_or_else(|e| e.into_inner());
     block_on(async {
         let d = Daemon::connect().await.unwrap();
         let dev = d.load(serial).await.unwrap();
@@ -52,7 +60,7 @@ fn connect(serial: &str) -> (Daemon, DeviceInfo, Restore) {
         let reply = bus.call_method(Some("org.razer"), "/org/razer", Some("razer.devices"), "getSyncEffects", &()).await.unwrap();
         let sync: bool = reply.body().deserialize().unwrap();
         set_sync(&bus, false).await;
-        let restore = Restore { daemon: d.clone(), device: dev.clone(), bus, sync };
+        let restore = Restore { daemon: d.clone(), device: dev.clone(), bus, sync, _lock: lock };
         (d, dev, restore)
     })
 }
@@ -127,5 +135,30 @@ fn mouse_selected_zones_only() {
         ui.setting = setting(EffectKind::Spectrum, Variant::Single);
         apply(&d, &dev, &ui).await;
         assert_eq!(effects(&d, &dev).await, [Some((EffectKind::Spectrum, Variant::Single)); 2]);
+    });
+}
+
+/// The Key editor's push path: a click's single row, then fill and clear
+/// (every row), each followed by `setCustom`, all accepted by the daemon.
+/// The daemon doesn't remember setCustom: getEffect keeps reporting the last
+/// named effect, which is why Glint keeps its own Custom selection
+/// (`LightingUi::reseed`). Uses an in-memory painting only, so no file under
+/// ~/.config is written.
+#[test]
+#[ignore]
+fn keyboard_painting_pushes() {
+    let (d, dev, _restore) = connect(KEYBOARD);
+    let dims = dev.caps.matrix.expect("keyboard has a matrix");
+    block_on(async {
+        let before = effects(&d, &dev).await;
+        let mut p = Painting::default();
+        // Esc, then Enter, as the editor's key clicks would send them.
+        for (row, col) in [(0, 1), (2, 14)] {
+            let payload = editor::click(&mut p, row, col, [255, 0, 255], dims).unwrap();
+            d.push_rows(KEYBOARD, &[payload]).await.unwrap();
+        }
+        d.push_rows(KEYBOARD, &editor::fill(&mut p, [0, 0, 255], dims)).await.unwrap();
+        d.push_rows(KEYBOARD, &editor::clear(&mut p, dims)).await.unwrap();
+        assert_eq!(effects(&d, &dev).await, before, "daemon reports the last named effect after setCustom");
     });
 }

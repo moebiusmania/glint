@@ -7,8 +7,9 @@ use glint::model::caps::Zone;
 use glint::model::effect::{EffectKind, Variant, WaveDir};
 use glint::model::layout::layout_for;
 use glint::view::common_effects;
+use glint::view::editor;
 use glint::view::lighting::{self as lv, LightingUi};
-use slint::{Color, SharedString};
+use slint::{Color, Model, SharedString};
 
 /// What a change sends to the hardware.
 #[derive(Clone, Copy)]
@@ -20,7 +21,11 @@ enum Target {
 impl App {
     pub(super) fn wire_lighting(&self, w: &AppWindow) {
         let app = self.clone();
-        w.on_pick_effect(move |k| app.change(Target::Effect, |ui| ui.setting.kind = effect_kind(k)));
+        w.on_pick_effect(move |k| match effect_kind(k) {
+            // Custom has no effect call: showing it means pushing the painting.
+            EffectKind::Custom => app.push_painting(),
+            kind => app.change(Target::Effect, |ui| ui.setting.kind = kind),
+        });
         let app = self.clone();
         w.on_set_random(move |r| {
             app.change(Target::Effect, |ui| ui.setting.variant = if r { Variant::Random } else { Variant::Single })
@@ -57,35 +62,63 @@ impl App {
         }
     }
 
-    /// Push the whole Lighting tab for `d`, key rows included.
+    /// Push the whole Lighting tab for `d`, key rows and brush included.
     pub(super) fn push_lighting(&self, w: &AppWindow, d: &DeviceInfo) {
         let is_keyboard = d.id.kind == "keyboard";
         w.set_is_keyboard(is_keyboard);
-        let rows = match d.caps.matrix {
-            Some(dims) if is_keyboard => {
-                let locale = d.id.layout.as_deref().unwrap_or("en_US");
-                layout_for(d.id.vid_pid, locale, dims).rows
-            }
-            _ => Vec::new(),
-        };
-        w.set_key_rows(model(rows.into_iter().map(|r| KeyRow {
-            keys: model(r.into_iter().map(|k| KeyItem {
-                label: k.label.into(),
-                width: k.width,
-                row: k.matrix.map_or(-1, |m| i32::from(m.0)),
-                col: k.matrix.map_or(-1, |m| i32::from(m.1)),
-                colour: Color::from_rgb_u8(0, 0, 0),
-                painted: false,
-            })),
-        })));
+        self.push_keys(w, d);
+        self.push_brush(w, &d.id.serial);
         w.set_brightness_hint(lv::brightness_hint(is_keyboard).into());
         if let Some(ui) = self.lighting.borrow().get(&d.id.serial) {
             push_cards(w, d, ui);
         }
     }
 
+    /// Push `d`'s keycaps, coloured by its painting.
+    fn push_keys(&self, w: &AppWindow, d: &DeviceInfo) {
+        let rows = match d.caps.matrix {
+            Some(dims) if d.id.kind == "keyboard" => {
+                let locale = d.id.layout.as_deref().unwrap_or("en_US");
+                layout_for(d.id.vid_pid, locale, dims).rows
+            }
+            _ => Vec::new(),
+        };
+        let editors = self.editors.borrow();
+        let painting = editors.get(&d.id.serial).map(|e| &e.painting);
+        let dims = d.caps.matrix.unwrap_or((0, 0));
+        w.set_key_rows(model(rows.into_iter().map(|r| KeyRow {
+            keys: model(r.into_iter().map(|k| {
+                let row = k.matrix.map_or(-1, |m| i32::from(m.0));
+                let col = k.matrix.map_or(-1, |m| i32::from(m.1));
+                let mut item = KeyItem { label: k.label.into(), width: k.width, row, col, ..Default::default() };
+                set_paint(&mut item, painting.and_then(|p| editor::key_colour(p, row, col, dims)));
+                item
+            })),
+        })));
+    }
+
+    /// Recolour the selected device's keycaps after its painting changed. The
+    /// models are updated in place, so the keycaps (and keyboard focus) stay.
+    pub(super) fn refresh_keys(&self) {
+        let Some(w) = self.window.upgrade() else { return };
+        let s = self.state.borrow();
+        let Some(d) = s.selected() else { return };
+        let editors = self.editors.borrow();
+        let Some(painting) = editors.get(&d.id.serial).map(|e| &e.painting) else { return };
+        let dims = d.caps.matrix.unwrap_or((0, 0));
+        for r in w.get_key_rows().iter() {
+            for (i, mut item) in r.keys.iter().enumerate() {
+                let paint = editor::key_colour(painting, item.row, item.col, dims);
+                if item.painted != paint.is_some() || paint.is_some_and(|c| item.colour != rgb(c)) {
+                    set_paint(&mut item, paint);
+                    r.keys.set_row_data(i, item);
+                }
+            }
+        }
+    }
+
     /// Re-push the cards of the selected device.
-    fn refresh_cards(&self) {
+    pub(super) fn refresh_cards(&self) {
         let Some(w) = self.window.upgrade() else { return };
         let s = self.state.borrow();
         let Some(d) = s.selected() else { return };
@@ -112,7 +145,9 @@ impl App {
                 }
                 let Some(d) = s.devices.iter_mut().find(|d| d.id.serial == serial) else { return };
                 d.state = fresh;
-                app.lighting.borrow_mut().insert(serial, LightingUi::seed(d));
+                let mut map = app.lighting.borrow_mut();
+                let ui = LightingUi::reseed(d, map.get(&serial));
+                map.insert(serial, ui);
             }
             app.refresh_cards();
         });
@@ -226,6 +261,16 @@ fn push_cards(w: &AppWindow, d: &DeviceInfo, ui: &LightingUi) {
     w.set_colour_hex(lv::hex(s.colour).into());
     w.set_show_brightness(zones.iter().any(|z| z.has_brightness));
     w.set_brightness(ui.brightness as f32);
+}
+
+fn rgb([r, g, b]: [u8; 3]) -> Color {
+    Color::from_rgb_u8(r, g, b)
+}
+
+/// A keycap's painted colour; unpainted keys are black.
+fn set_paint(item: &mut KeyItem, paint: Option<[u8; 3]>) {
+    item.colour = rgb(paint.unwrap_or([0, 0, 0]));
+    item.painted = paint.is_some();
 }
 
 fn effect_label(k: EffectKind) -> &'static str {

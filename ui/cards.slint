@@ -99,13 +99,17 @@ export component EffectCard inherits Card {
     in property <bool> wave-r2l;
     in property <bool> show-variant;
     in property <bool> show-speed;
+    // Key editor: one fixed "Custom per-key" chip, plus Fill all and Clear.
+    in property <bool> editing;
     callback pick-effect(FxKind);
     callback set-random(bool);
     callback set-speed(int);
     callback set-wave-r2l(bool);
+    callback fill-all();
+    callback clear-all();
 
     CardTitle { text: "Effect"; }
-    FlexboxLayout {
+    if !root.editing: FlexboxLayout {
         spacing: 8px;
         for f in root.effects: Chip {
             text: f.label;
@@ -113,18 +117,27 @@ export component EffectCard inherits Card {
             clicked => { root.pick-effect(f.kind); }
         }
     }
-    if root.show-variant: OptionRow {
+    if root.editing: FlexboxLayout {
+        spacing: 8px;
+        Chip { text: "Custom per-key"; selected: true; }
+    }
+    if root.editing: FlexboxLayout {
+        spacing: 10px;
+        OptionButton { text: "Fill all"; clicked => { root.fill-all(); } }
+        OptionButton { text: "Clear"; clicked => { root.clear-all(); } }
+    }
+    if root.show-variant && !root.editing: OptionRow {
         title: "Colour";
         OptionButton { text: "Single"; selected: !root.random; clicked => { root.set-random(false); } }
         OptionButton { text: "Random"; selected: root.random; clicked => { root.set-random(true); } }
     }
-    if root.show-speed: OptionRow {
+    if root.show-speed && !root.editing: OptionRow {
         title: "Speed";
         OptionButton { text: "Short"; selected: root.speed == 0; clicked => { root.set-speed(0); } }
         OptionButton { text: "Medium"; selected: root.speed == 1; clicked => { root.set-speed(1); } }
         OptionButton { text: "Long"; selected: root.speed == 2; clicked => { root.set-speed(2); } }
     }
-    if root.effect == FxKind.wave: OptionRow {
+    if root.effect == FxKind.wave && !root.editing: OptionRow {
         title: "Direction";
         OptionButton { text: "Right to left"; selected: root.wave-r2l; clicked => { root.set-wave-r2l(true); } }
         OptionButton { text: "Left to right"; selected: !root.wave-r2l; clicked => { root.set-wave-r2l(false); } }
@@ -175,6 +188,7 @@ component HexField inherits Rectangle {
 }
 
 export component ColourCard inherits Card {
+    in property <string> title: "Colour";
     in property <bool> show-colour;
     in property <string> no-colour-msg;
     in property <color> colour;
@@ -189,7 +203,7 @@ export component ColourCard inherits Card {
     property <bool> custom: !(root.colour == #44d62c || root.colour == #ffffff || root.colour == #ff2d55
         || root.colour == #1ec8ff || root.colour == #ffb800 || root.colour == #9b5cff);
 
-    CardTitle { text: "Colour"; }
+    CardTitle { text: root.title; }
     if root.show-colour: FlexboxLayout {
         spacing: 10px;
         cross-axis-alignment: center;
