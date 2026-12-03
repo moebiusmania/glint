@@ -9,10 +9,10 @@ use crate::{AppWindow, DeviceItem, InfoRow, TabId, TabItem};
 use futures_util::StreamExt;
 use glint::daemon::{Daemon, DaemonEvent, DeviceInfo};
 use glint::view::lighting::LightingUi;
-use performance::push_performance;
 use glint::view::{self, AppState, DaemonStatus, Tab};
-use slint::winit_030::winit::window::{ResizeDirection, Window as WinitWindow};
+use performance::push_performance;
 use slint::winit_030::WinitWindowAccessor;
+use slint::winit_030::winit::window::{ResizeDirection, Window as WinitWindow};
 use slint::{ComponentHandle, ModelRc, SharedString, VecModel, Weak};
 use std::cell::RefCell;
 use std::collections::HashMap;
@@ -44,7 +44,8 @@ pub fn run(window: AppWindow) -> Result<(), slint::PlatformError> {
     app.wire_performance(&window);
     app.push();
     let starter = app.clone();
-    slint::spawn_local(async move { starter.start().await }).map_err(|e| slint::PlatformError::Other(e.to_string()))?;
+    slint::spawn_local(async move { starter.start().await })
+        .map_err(|e| slint::PlatformError::Other(e.to_string()))?;
     window.run()
 }
 
@@ -73,7 +74,11 @@ impl App {
             // Without a bus connection, start over (connect + watch); else just reload.
             let connected = app.daemon.borrow().is_some();
             let _ = slint::spawn_local(async move {
-                if connected { app.refresh().await } else { app.start().await }
+                if connected {
+                    app.refresh().await
+                } else {
+                    app.start().await
+                }
             });
         });
     }
@@ -130,7 +135,11 @@ impl App {
     }
 
     fn reset_tab(&self) {
-        let first = self.state.borrow().selected().and_then(|d| view::tabs(&d.caps).first().copied());
+        let first = self
+            .state
+            .borrow()
+            .selected()
+            .and_then(|d| view::tabs(&d.caps).first().copied());
         if let (Some(w), Some(t)) = (self.window.upgrade(), first) {
             w.set_tab(tab_id(t));
         }
@@ -138,7 +147,9 @@ impl App {
 
     /// Push every model derived from the state to the window.
     fn push(&self) {
-        let Some(w) = self.window.upgrade() else { return };
+        let Some(w) = self.window.upgrade() else {
+            return;
+        };
         self.sync_lighting();
         self.sync_editors();
         let s = self.state.borrow();
@@ -163,10 +174,12 @@ impl App {
                 w.set_device_name(d.id.name.clone().into());
                 w.set_device_type(view::type_line(d).into());
                 w.set_tabs(model(tabs.into_iter().map(tab_item)));
-                w.set_info(model(view::info_rows(d, version).into_iter().map(|(key, value)| InfoRow {
-                    key: key.into(),
-                    value: value.into(),
-                })));
+                w.set_info(model(view::info_rows(d, version).into_iter().map(
+                    |(key, value)| InfoRow {
+                        key: key.into(),
+                        value: value.into(),
+                    },
+                )));
                 self.push_lighting(&w, d);
                 push_performance(&w, d);
             }
@@ -222,15 +235,20 @@ fn tab_item(t: Tab) -> TabItem {
         Tab::Performance => "Performance",
         Tab::Device => "Device",
     };
-    TabItem { id: tab_id(t), label: label.into() }
+    TabItem {
+        id: tab_id(t),
+        label: label.into(),
+    }
 }
 
 /// Slint's resize direction index (0..7 = N NE E SE S SW W NW) to winit's.
 fn resize_direction(dir: i32) -> Option<ResizeDirection> {
     use ResizeDirection::*;
-    [North, NorthEast, East, SouthEast, South, SouthWest, West, NorthWest]
-        .get(usize::try_from(dir).ok()?)
-        .copied()
+    [
+        North, NorthEast, East, SouthEast, South, SouthWest, West, NorthWest,
+    ]
+    .get(usize::try_from(dir).ok()?)
+    .copied()
 }
 
 fn with_winit(window: &Weak<AppWindow>, f: impl FnOnce(&WinitWindow)) {

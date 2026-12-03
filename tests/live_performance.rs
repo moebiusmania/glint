@@ -25,10 +25,16 @@ fn dpi_and_poll_rate_roundtrip() {
         let back_dpi = d.set_dpi(MOUSE, x).await;
         let back_poll = d.set_poll_rate(MOUSE, poll).await;
         let now = result.unwrap().unwrap();
-        assert_eq!((now.dpi.map(|t| (t.0, t.1)), now.poll_rate), (Some((800, 800)), Some(500)));
+        assert_eq!(
+            (now.dpi.map(|t| (t.0, t.1)), now.poll_rate),
+            (Some((800, 800)), Some(500))
+        );
         back_dpi.unwrap();
         back_poll.unwrap();
         let after = d.read_state(MOUSE, &dev.caps).await.unwrap();
-        assert_eq!((after.dpi.map(|t| (t.0, t.1)), after.poll_rate), (Some((x, y)), Some(poll)));
+        assert_eq!(
+            (after.dpi.map(|t| (t.0, t.1)), after.poll_rate),
+            (Some((x, y)), Some(poll))
+        );
     });
 }

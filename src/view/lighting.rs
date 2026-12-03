@@ -22,9 +22,14 @@ impl LightingUi {
     /// right and 100% when unknown), every zone selected.
     pub fn seed(d: &DeviceInfo) -> LightingUi {
         let first = d.state.zones.first();
-        let (kind, variant) = first.and_then(|z| z.effect).unwrap_or((EffectKind::Static, Variant::Single));
+        let (kind, variant) = first
+            .and_then(|z| z.effect)
+            .unwrap_or((EffectKind::Static, Variant::Single));
         // A black "colour" is what the daemon reports for no colour (e.g. after Off).
-        let colour = first.and_then(|z| z.colour).filter(|c| *c != [0, 0, 0]).unwrap_or(ACCENT);
+        let colour = first
+            .and_then(|z| z.colour)
+            .filter(|c| *c != [0, 0, 0])
+            .unwrap_or(ACCENT);
         LightingUi {
             setting: EffectSetting {
                 kind,
@@ -50,13 +55,19 @@ impl LightingUi {
     }
 
     pub fn zones<'a>(&self, caps: &'a Capabilities) -> Vec<&'a Zone> {
-        self.selected_zones.iter().filter_map(|&i| caps.zones.get(i)).collect()
+        self.selected_zones
+            .iter()
+            .filter_map(|&i| caps.zones.get(i))
+            .collect()
     }
 
     /// The daemon calls that apply the setting to every selected zone.
     /// Custom gives none: painting is pushed separately.
     pub fn calls(&self, caps: &Capabilities) -> Vec<Call> {
-        self.zones(caps).iter().filter_map(|z| z.call_for(&self.setting)).collect()
+        self.zones(caps)
+            .iter()
+            .filter_map(|z| z.call_for(&self.setting))
+            .collect()
     }
 
     /// After a failed change from `prev` to `next`: put `prev` back, unless a
@@ -92,7 +103,10 @@ pub fn rolls_back(current: Option<&LightingUi>, next: &LightingUi) -> bool {
 
 /// Single / Random sub-choice.
 pub fn show_variant(kind: EffectKind) -> bool {
-    matches!(kind, EffectKind::Breathing | EffectKind::Starlight | EffectKind::Ripple)
+    matches!(
+        kind,
+        EffectKind::Breathing | EffectKind::Starlight | EffectKind::Ripple
+    )
 }
 
 /// Short / Medium / Long sub-choice.
@@ -185,23 +199,44 @@ mod tests {
                 vid_pid: (0, 0),
                 layout: None,
             },
-            state: DeviceState { zones: vec![zone; caps.zones.len()], dpi: None, poll_rate: None },
+            state: DeviceState {
+                zones: vec![zone; caps.zones.len()],
+                dpi: None,
+                poll_rate: None,
+            },
             caps,
         }
     }
     fn kb(zone: ZoneState) -> DeviceInfo {
-        device(include_str!("../../tests/fixtures/huntsman_mini.xml"), Some((5, 15)), zone)
+        device(
+            include_str!("../../tests/fixtures/huntsman_mini.xml"),
+            Some((5, 15)),
+            zone,
+        )
     }
     fn mouse(zone: ZoneState) -> DeviceInfo {
-        device(include_str!("../../tests/fixtures/deathadder_v2.xml"), None, zone)
+        device(
+            include_str!("../../tests/fixtures/deathadder_v2.xml"),
+            None,
+            zone,
+        )
     }
     fn zs(effect: Option<(EffectKind, Variant)>, colour: Option<[u8; 3]>) -> ZoneState {
-        ZoneState { effect, colour, brightness: Some(62.0), speed: None, wave: None }
+        ZoneState {
+            effect,
+            colour,
+            brightness: Some(62.0),
+            speed: None,
+            wave: None,
+        }
     }
 
     #[test]
     fn seed_from_hardware() {
-        let ui = LightingUi::seed(&kb(zs(Some((Breathing, Variant::Single)), Some([255, 0, 0]))));
+        let ui = LightingUi::seed(&kb(zs(
+            Some((Breathing, Variant::Single)),
+            Some([255, 0, 0]),
+        )));
         assert_eq!(ui.setting.kind, Breathing);
         assert_eq!(ui.setting.variant, Variant::Single);
         assert_eq!(ui.setting.colour, [255, 0, 0]);
@@ -212,23 +247,39 @@ mod tests {
     #[test]
     fn seed_defaults_to_static_accent() {
         let ui = LightingUi::seed(&mouse(zs(None, None)));
-        assert_eq!((ui.setting.kind, ui.setting.variant, ui.setting.colour), (Static, Variant::Single, ACCENT));
+        assert_eq!(
+            (ui.setting.kind, ui.setting.variant, ui.setting.colour),
+            (Static, Variant::Single, ACCENT)
+        );
         assert_eq!(ui.selected_zones, vec![0, 1]);
     }
 
     #[test]
     fn seed_speed_and_wave_from_hardware() {
-        let z = ZoneState { speed: Some(Speed::Long), wave: Some(WaveDir::RightToLeft), ..zs(None, None) };
+        let z = ZoneState {
+            speed: Some(Speed::Long),
+            wave: Some(WaveDir::RightToLeft),
+            ..zs(None, None)
+        };
         let ui = LightingUi::seed(&kb(z));
-        assert_eq!((ui.setting.speed, ui.setting.wave), (Speed::Long, WaveDir::RightToLeft));
+        assert_eq!(
+            (ui.setting.speed, ui.setting.wave),
+            (Speed::Long, WaveDir::RightToLeft)
+        );
         let ui = LightingUi::seed(&kb(zs(None, None)));
-        assert_eq!((ui.setting.speed, ui.setting.wave), (Speed::Medium, WaveDir::LeftToRight));
+        assert_eq!(
+            (ui.setting.speed, ui.setting.wave),
+            (Speed::Medium, WaveDir::LeftToRight)
+        );
     }
 
     #[test]
     fn seed_unknown_brightness_is_full() {
         // A failed read must not show 0%.
-        let ui = LightingUi::seed(&kb(ZoneState { brightness: None, ..zs(None, None) }));
+        let ui = LightingUi::seed(&kb(ZoneState {
+            brightness: None,
+            ..zs(None, None)
+        }));
         assert_eq!(ui.brightness, 100.0);
     }
 
@@ -241,7 +292,10 @@ mod tests {
     #[test]
     fn seed_random_variant_kept() {
         let ui = LightingUi::seed(&kb(zs(Some((Starlight, Variant::Random)), None)));
-        assert_eq!((ui.setting.kind, ui.setting.variant), (Starlight, Variant::Random));
+        assert_eq!(
+            (ui.setting.kind, ui.setting.variant),
+            (Starlight, Variant::Random)
+        );
     }
 
     #[test]
@@ -305,7 +359,14 @@ mod tests {
     fn random_only_for_variant_effects() {
         let mut s = LightingUi::seed(&kb(zs(None, None))).setting;
         s.variant = Variant::Random;
-        for (kind, random) in [(Breathing, true), (Starlight, true), (Ripple, true), (Static, false), (Reactive, false), (Spectrum, false)] {
+        for (kind, random) in [
+            (Breathing, true),
+            (Starlight, true),
+            (Ripple, true),
+            (Static, false),
+            (Reactive, false),
+            (Spectrum, false),
+        ] {
             s.kind = kind;
             assert_eq!(shows_random(&s), random, "{kind:?}");
         }
@@ -318,7 +379,12 @@ mod tests {
     fn calls_only_for_selected_zones() {
         let m = mouse(zs(None, Some([1, 2, 3])));
         let mut ui = LightingUi::seed(&m);
-        let methods = |ui: &LightingUi| ui.calls(&m.caps).into_iter().map(|c| c.method).collect::<Vec<_>>();
+        let methods = |ui: &LightingUi| {
+            ui.calls(&m.caps)
+                .into_iter()
+                .map(|c| c.method)
+                .collect::<Vec<_>>()
+        };
         assert_eq!(methods(&ui), ["setLogoStatic", "setScrollStatic"]);
         ui.toggle_zone(1);
         assert_eq!(methods(&ui), ["setLogoStatic"]);
@@ -336,10 +402,12 @@ mod tests {
     #[test]
     fn sub_controls() {
         let shown = |f: fn(EffectKind) -> bool| {
-            [Static, Breathing, Spectrum, Wave, Reactive, Starlight, Ripple, Off, Custom]
-                .into_iter()
-                .filter(|k| f(*k))
-                .collect::<Vec<_>>()
+            [
+                Static, Breathing, Spectrum, Wave, Reactive, Starlight, Ripple, Off, Custom,
+            ]
+            .into_iter()
+            .filter(|k| f(*k))
+            .collect::<Vec<_>>()
         };
         assert_eq!(shown(show_variant), [Breathing, Starlight, Ripple]);
         assert_eq!(shown(show_speed), [Reactive, Starlight]);
@@ -353,8 +421,14 @@ mod tests {
         s.variant = Variant::Random;
         assert!(!show_colour(&s));
         assert_eq!(no_colour_msg(Off), "Lighting is off for this device.");
-        assert_eq!(no_colour_msg(Spectrum), "This effect cycles through colours, so it has no single colour.");
-        assert_eq!(no_colour_msg(Breathing), "This effect cycles through colours, so it has no single colour.");
+        assert_eq!(
+            no_colour_msg(Spectrum),
+            "This effect cycles through colours, so it has no single colour."
+        );
+        assert_eq!(
+            no_colour_msg(Breathing),
+            "This effect cycles through colours, so it has no single colour."
+        );
     }
 
     #[test]
@@ -363,12 +437,18 @@ mod tests {
         let mut s = LightingUi::seed(&kb(zs(None, None))).setting;
         s.kind = Custom;
         assert!(!show_colour(&s));
-        assert_eq!(no_colour_msg(Custom), "Per-key colours are set in the Key editor.");
+        assert_eq!(
+            no_colour_msg(Custom),
+            "Per-key colours are set in the Key editor."
+        );
     }
 
     #[test]
     fn hints_and_error() {
-        assert_eq!(brightness_hint(true), "Applies to every lighting zone on this device.");
+        assert_eq!(
+            brightness_hint(true),
+            "Applies to every lighting zone on this device."
+        );
         assert_eq!(brightness_hint(false), "Applies to the selected zones.");
         assert_eq!(apply_error(&"boom"), "Couldn't apply: boom");
     }

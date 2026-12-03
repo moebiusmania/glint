@@ -29,18 +29,32 @@ impl App {
         });
         let app = self.clone();
         w.on_set_random(move |r| {
-            app.change(Target::Effect, |ui| ui.setting.variant = if r { Variant::Random } else { Variant::Single })
-        });
-        let app = self.clone();
-        w.on_set_speed(move |i| app.change(Target::Effect, |ui| ui.setting.speed = lv::speed_from_index(i)));
-        let app = self.clone();
-        w.on_set_wave_r2l(move |r2l| {
             app.change(Target::Effect, |ui| {
-                ui.setting.wave = if r2l { WaveDir::RightToLeft } else { WaveDir::LeftToRight }
+                ui.setting.variant = if r { Variant::Random } else { Variant::Single }
             })
         });
         let app = self.clone();
-        w.on_pick_colour(move |c| app.change(Target::Effect, |ui| ui.setting.colour = [c.red(), c.green(), c.blue()]));
+        w.on_set_speed(move |i| {
+            app.change(Target::Effect, |ui| {
+                ui.setting.speed = lv::speed_from_index(i)
+            })
+        });
+        let app = self.clone();
+        w.on_set_wave_r2l(move |r2l| {
+            app.change(Target::Effect, |ui| {
+                ui.setting.wave = if r2l {
+                    WaveDir::RightToLeft
+                } else {
+                    WaveDir::LeftToRight
+                }
+            })
+        });
+        let app = self.clone();
+        w.on_pick_colour(move |c| {
+            app.change(Target::Effect, |ui| {
+                ui.setting.colour = [c.red(), c.green(), c.blue()]
+            })
+        });
         let app = self.clone();
         w.on_pick_hex(move |text| {
             if let Some(rgb) = lv::parse_hex(&text) {
@@ -48,7 +62,9 @@ impl App {
             }
         });
         let app = self.clone();
-        w.on_brightness_released(move |v| app.change(Target::Brightness, |ui| ui.brightness = f64::from(v)));
+        w.on_brightness_released(move |v| {
+            app.change(Target::Brightness, |ui| ui.brightness = f64::from(v))
+        });
         let app = self.clone();
         w.on_toggle_zone(move |id| app.toggle_zone(&id));
     }
@@ -59,7 +75,8 @@ impl App {
         let mut map = self.lighting.borrow_mut();
         map.retain(|serial, _| s.devices.iter().any(|d| &d.id.serial == serial));
         for d in &s.devices {
-            map.entry(d.id.serial.clone()).or_insert_with(|| LightingUi::seed(d));
+            map.entry(d.id.serial.clone())
+                .or_insert_with(|| LightingUi::seed(d));
         }
     }
 
@@ -91,8 +108,17 @@ impl App {
             keys: model(r.into_iter().map(|k| {
                 let row = k.matrix.map_or(-1, |m| i32::from(m.0));
                 let col = k.matrix.map_or(-1, |m| i32::from(m.1));
-                let mut item = KeyItem { label: k.label.into(), width: k.width, row, col, ..Default::default() };
-                set_paint(&mut item, painting.and_then(|p| editor::key_colour(p, row, col, dims)));
+                let mut item = KeyItem {
+                    label: k.label.into(),
+                    width: k.width,
+                    row,
+                    col,
+                    ..Default::default()
+                };
+                set_paint(
+                    &mut item,
+                    painting.and_then(|p| editor::key_colour(p, row, col, dims)),
+                );
                 item
             })),
         })));
@@ -101,11 +127,15 @@ impl App {
     /// Recolour the selected device's keycaps after its painting changed. The
     /// models are updated in place, so the keycaps (and keyboard focus) stay.
     pub(super) fn refresh_keys(&self) {
-        let Some(w) = self.window.upgrade() else { return };
+        let Some(w) = self.window.upgrade() else {
+            return;
+        };
         let s = self.state.borrow();
         let Some(d) = s.selected() else { return };
         let editors = self.editors.borrow();
-        let Some(painting) = editors.get(&d.id.serial).map(|e| &e.painting) else { return };
+        let Some(painting) = editors.get(&d.id.serial).map(|e| &e.painting) else {
+            return;
+        };
         let dims = d.caps.matrix.unwrap_or((0, 0));
         for r in w.get_key_rows().iter() {
             for (i, mut item) in r.keys.iter().enumerate() {
@@ -120,7 +150,9 @@ impl App {
 
     /// Re-push the cards of the selected device.
     pub(super) fn refresh_cards(&self) {
-        let Some(w) = self.window.upgrade() else { return };
+        let Some(w) = self.window.upgrade() else {
+            return;
+        };
         let s = self.state.borrow();
         let Some(d) = s.selected() else { return };
         if let Some(ui) = self.lighting.borrow().get(&d.id.serial) {
@@ -131,20 +163,31 @@ impl App {
     /// Re-read the selected device's state and reseed its cards, so they show
     /// the hardware even when the daemon's effect sync changed it meanwhile.
     pub(super) fn reload_selected(&self) {
-        let Some((serial, caps)) = self.state.borrow().selected().map(|d| (d.id.serial.clone(), d.caps.clone())) else {
+        let Some((serial, caps)) = self
+            .state
+            .borrow()
+            .selected()
+            .map(|d| (d.id.serial.clone(), d.caps.clone()))
+        else {
             return;
         };
-        let Some(daemon) = self.daemon.borrow().clone() else { return };
+        let Some(daemon) = self.daemon.borrow().clone() else {
+            return;
+        };
         let app = self.clone();
         let _ = slint::spawn_local(async move {
-            let Ok(fresh) = daemon.read_state(&serial, &caps).await else { return };
+            let Ok(fresh) = daemon.read_state(&serial, &caps).await else {
+                return;
+            };
             {
                 let mut s = app.state.borrow_mut();
                 // Ignore a stale result: the selection moved on while we read.
                 if s.selected.as_deref() != Some(serial.as_str()) {
                     return;
                 }
-                let Some(d) = s.devices.iter_mut().find(|d| d.id.serial == serial) else { return };
+                let Some(d) = s.devices.iter_mut().find(|d| d.id.serial == serial) else {
+                    return;
+                };
                 d.state = fresh;
                 let mut map = app.lighting.borrow_mut();
                 let ui = LightingUi::reseed(d, map.get(&serial));
@@ -158,9 +201,13 @@ impl App {
         {
             let s = self.state.borrow();
             let Some(d) = s.selected() else { return };
-            let Some(index) = d.caps.zones.iter().position(|z| z.id == id) else { return };
+            let Some(index) = d.caps.zones.iter().position(|z| z.id == id) else {
+                return;
+            };
             let mut map = self.lighting.borrow_mut();
-            let Some(ui) = map.get_mut(&d.id.serial) else { return };
+            let Some(ui) = map.get_mut(&d.id.serial) else {
+                return;
+            };
             ui.toggle_zone(index);
         }
         self.refresh_cards();
@@ -182,22 +229,32 @@ impl App {
                     (d.id.serial.clone(), zones, prev, ui.clone())
                 };
                 let send = {
-                    let (app, serial, prev, next) = (app.clone(), serial.clone(), prev.clone(), next.clone());
+                    let (app, serial, prev, next) =
+                        (app.clone(), serial.clone(), prev.clone(), next.clone());
                     async move {
                         let mut sent = Vec::new();
-                        let result = send_to(&daemon, &serial, &zones, &next, target, &mut sent).await;
+                        let result =
+                            send_to(&daemon, &serial, &zones, &next, target, &mut sent).await;
                         let current = lv::rolls_back(app.lighting.borrow().get(&serial), &next);
                         if result.is_err() && current {
                             // Best effort: put back the zones that took the new setting, so
                             // the hardware matches the reverted cards. Skipped when a newer
                             // change replaced `next`: rolling back would overwrite it.
-                            let undo: Vec<Zone> = sent.into_iter().map(|i| zones[i].clone()).collect();
-                            let _ = send_to(&daemon, &serial, &undo, &prev, target, &mut Vec::new()).await;
+                            let undo: Vec<Zone> =
+                                sent.into_iter().map(|i| zones[i].clone()).collect();
+                            let _ =
+                                send_to(&daemon, &serial, &undo, &prev, target, &mut Vec::new())
+                                    .await;
                         }
                         result
                     }
                 };
-                Some(Pending { serial, prev, next, send })
+                Some(Pending {
+                    serial,
+                    prev,
+                    next,
+                    send,
+                })
             },
             |app, serial, prev, next| {
                 if let Some(ui) = app.lighting.borrow_mut().get_mut(serial) {
@@ -222,10 +279,14 @@ async fn send_to(
     for (i, z) in zones.iter().enumerate() {
         match target {
             Target::Effect => {
-                let Some(call) = z.call_for(&ui.setting) else { continue };
+                let Some(call) = z.call_for(&ui.setting) else {
+                    continue;
+                };
                 daemon.apply(serial, &call).await?;
             }
-            Target::Brightness if z.has_brightness => daemon.set_brightness(serial, z, ui.brightness).await?,
+            Target::Brightness if z.has_brightness => {
+                daemon.set_brightness(serial, z, ui.brightness).await?
+            }
             Target::Brightness => continue,
         }
         sent.push(i);
@@ -240,10 +301,12 @@ fn push_cards(w: &AppWindow, d: &DeviceInfo, ui: &LightingUi) {
         kind: fx_kind(k),
         label: effect_label(k).into(),
     })));
-    w.set_zones(model(d.caps.zones.iter().enumerate().map(|(i, z)| ZoneItem {
-        id: z.id.clone().into(),
-        label: z.label.clone().into(),
-        selected: ui.selected_zones.contains(&i),
+    w.set_zones(model(d.caps.zones.iter().enumerate().map(|(i, z)| {
+        ZoneItem {
+            id: z.id.clone().into(),
+            label: z.label.clone().into(),
+            selected: ui.selected_zones.contains(&i),
+        }
     })));
     w.set_effect(fx_kind(s.kind));
     w.set_random(lv::shows_random(s));
@@ -338,6 +401,19 @@ mod tests {
     #[test]
     fn effect_labels() {
         let labels: Vec<_> = ALL.into_iter().map(effect_label).collect();
-        assert_eq!(labels, ["Static", "Breathing", "Spectrum", "Wave", "Reactive", "Starlight", "Ripple", "Off", "Custom"]);
+        assert_eq!(
+            labels,
+            [
+                "Static",
+                "Breathing",
+                "Spectrum",
+                "Wave",
+                "Reactive",
+                "Starlight",
+                "Ripple",
+                "Off",
+                "Custom"
+            ]
+        );
     }
 }

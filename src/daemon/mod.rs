@@ -2,7 +2,8 @@
 
 use crate::model::caps::{Capabilities, Zone, capabilities};
 use crate::model::effect::{
-    Args, Call, EffectKind, Speed, Variant, WaveDir, first_colour, parse_effect, speed_from_daemon, wave_from_daemon,
+    Args, Call, EffectKind, Speed, Variant, WaveDir, first_colour, parse_effect, speed_from_daemon,
+    wave_from_daemon,
 };
 use futures_util::{Stream, StreamExt, stream};
 use zbus::{Connection, Message, MessageStream, message::Type as MsgType};
@@ -61,7 +62,11 @@ fn owner_event(name: &str, new_owner: &str) -> Option<DaemonEvent> {
     if name != SERVICE {
         return None;
     }
-    Some(if new_owner.is_empty() { DaemonEvent::DaemonLost } else { DaemonEvent::DaemonBack })
+    Some(if new_owner.is_empty() {
+        DaemonEvent::DaemonLost
+    } else {
+        DaemonEvent::DaemonBack
+    })
 }
 
 fn owner_changed(msg: &Message) -> Option<DaemonEvent> {
@@ -84,14 +89,24 @@ pub struct Daemon {
 
 impl Daemon {
     pub async fn connect() -> zbus::Result<Daemon> {
-        Ok(Daemon { conn: Connection::session().await? })
+        Ok(Daemon {
+            conn: Connection::session().await?,
+        })
     }
 
-    async fn call<B>(&self, path: &str, iface: &str, method: &str, body: &B) -> zbus::Result<Message>
+    async fn call<B>(
+        &self,
+        path: &str,
+        iface: &str,
+        method: &str,
+        body: &B,
+    ) -> zbus::Result<Message>
     where
         B: serde::Serialize + zbus::zvariant::DynamicType,
     {
-        self.conn.call_method(Some(SERVICE), path, Some(iface), method, body).await
+        self.conn
+            .call_method(Some(SERVICE), path, Some(iface), method, body)
+            .await
     }
 
     async fn get<T>(&self, serial: &str, iface: &str, method: &str) -> zbus::Result<T>
@@ -103,12 +118,16 @@ impl Daemon {
     }
 
     pub async fn version(&self) -> zbus::Result<String> {
-        let msg = self.call(MANAGER_PATH, "razer.daemon", "version", &()).await?;
+        let msg = self
+            .call(MANAGER_PATH, "razer.daemon", "version", &())
+            .await?;
         msg.body().deserialize()
     }
 
     pub async fn serials(&self) -> zbus::Result<Vec<String>> {
-        let msg = self.call(MANAGER_PATH, "razer.devices", "getDevices", &()).await?;
+        let msg = self
+            .call(MANAGER_PATH, "razer.devices", "getDevices", &())
+            .await?;
         msg.body().deserialize()
     }
 
@@ -116,7 +135,10 @@ impl Daemon {
         let xml: String = self
             .get(serial, "org.freedesktop.DBus.Introspectable", "Introspect")
             .await?;
-        let has_matrix = self.get::<bool>(serial, MISC, "hasMatrix").await.unwrap_or(false);
+        let has_matrix = self
+            .get::<bool>(serial, MISC, "hasMatrix")
+            .await
+            .unwrap_or(false);
         let dims = if has_matrix {
             self.get::<Vec<i32>>(serial, MISC, "getMatrixDimensions")
                 .await
@@ -135,12 +157,27 @@ impl Daemon {
         };
         let id = Identity {
             serial: serial.to_string(),
-            name: self.get(serial, MISC, "getDeviceName").await.unwrap_or_default(),
-            kind: self.get(serial, MISC, "getDeviceType").await.unwrap_or_default(),
-            firmware: self.get(serial, MISC, "getFirmware").await.unwrap_or_default(),
-            driver: self.get(serial, MISC, "getDriverVersion").await.unwrap_or_default(),
+            name: self
+                .get(serial, MISC, "getDeviceName")
+                .await
+                .unwrap_or_default(),
+            kind: self
+                .get(serial, MISC, "getDeviceType")
+                .await
+                .unwrap_or_default(),
+            firmware: self
+                .get(serial, MISC, "getFirmware")
+                .await
+                .unwrap_or_default(),
+            driver: self
+                .get(serial, MISC, "getDriverVersion")
+                .await
+                .unwrap_or_default(),
             vid_pid,
-            layout: self.get::<String>(serial, MISC, "getKeyboardLayout").await.ok(),
+            layout: self
+                .get::<String>(serial, MISC, "getKeyboardLayout")
+                .await
+                .ok(),
         };
         let state = self.read_state(serial, &caps).await?;
         Ok(DeviceInfo { id, caps, state })
@@ -152,7 +189,11 @@ impl Daemon {
             let p = &z.prefix;
             let read = |method: String| z.methods.get(&method).cloned().map(|i| (i, method));
             let effect = match read(format!("get{p}Effect")) {
-                Some((i, m)) => self.get::<String>(serial, &i, &m).await.ok().and_then(|n| parse_effect(&n)),
+                Some((i, m)) => self
+                    .get::<String>(serial, &i, &m)
+                    .await
+                    .ok()
+                    .and_then(|n| parse_effect(&n)),
                 None => None,
             };
             let colour = match read(format!("get{p}EffectColors")) {
@@ -168,31 +209,54 @@ impl Daemon {
                 None => None,
             };
             let speed = match read(format!("get{p}EffectSpeed")) {
-                Some((i, m)) => self.get::<i32>(serial, &i, &m).await.ok().and_then(speed_from_daemon),
+                Some((i, m)) => self
+                    .get::<i32>(serial, &i, &m)
+                    .await
+                    .ok()
+                    .and_then(speed_from_daemon),
                 None => None,
             };
             let wave = match read(format!("get{p}WaveDir")) {
-                Some((i, m)) => self.get::<i32>(serial, &i, &m).await.ok().and_then(wave_from_daemon),
+                Some((i, m)) => self
+                    .get::<i32>(serial, &i, &m)
+                    .await
+                    .ok()
+                    .and_then(wave_from_daemon),
                 None => None,
             };
-            zones.push(ZoneState { effect, colour, brightness, speed, wave });
+            zones.push(ZoneState {
+                effect,
+                colour,
+                brightness,
+                speed,
+                wave,
+            });
         }
         let dpi = if caps.dpi {
             let xy = self.get::<Vec<i32>>(serial, DPI, "getDPI").await.ok();
             let max = self.get::<i32>(serial, DPI, "maxDPI").await.ok();
             match (xy, max) {
-                (Some(xy), Some(max)) if xy.len() >= 2 => Some((xy[0] as u16, xy[1] as u16, max as u16)),
+                (Some(xy), Some(max)) if xy.len() >= 2 => {
+                    Some((xy[0] as u16, xy[1] as u16, max as u16))
+                }
                 _ => None,
             }
         } else {
             None
         };
         let poll_rate = if caps.poll_rate {
-            self.get::<i32>(serial, MISC, "getPollRate").await.ok().map(|r| r as u16)
+            self.get::<i32>(serial, MISC, "getPollRate")
+                .await
+                .ok()
+                .map(|r| r as u16)
         } else {
             None
         };
-        Ok(DeviceState { zones, dpi, poll_rate })
+        Ok(DeviceState {
+            zones,
+            dpi,
+            poll_rate,
+        })
     }
 
     pub async fn apply(&self, serial: &str, call: &Call) -> zbus::Result<()> {
@@ -216,24 +280,28 @@ impl Daemon {
             .methods
             .get(&method)
             .ok_or_else(|| zbus::Error::Failure(format!("zone {} has no {method}", zone.id)))?;
-        self.call(&device_path(serial), iface, &method, &(value,)).await?;
+        self.call(&device_path(serial), iface, &method, &(value,))
+            .await?;
         Ok(())
     }
 
     pub async fn set_dpi(&self, serial: &str, dpi: u16) -> zbus::Result<()> {
-        self.call(&device_path(serial), DPI, "setDPI", &(dpi, dpi)).await?;
+        self.call(&device_path(serial), DPI, "setDPI", &(dpi, dpi))
+            .await?;
         Ok(())
     }
 
     pub async fn set_poll_rate(&self, serial: &str, hz: u16) -> zbus::Result<()> {
-        self.call(&device_path(serial), MISC, "setPollRate", &(hz,)).await?;
+        self.call(&device_path(serial), MISC, "setPollRate", &(hz,))
+            .await?;
         Ok(())
     }
 
     pub async fn push_rows(&self, serial: &str, rows: &[Vec<u8>]) -> zbus::Result<()> {
         let path = device_path(serial);
         for row in rows {
-            self.call(&path, CHROMA, "setKeyRow", &(row.as_slice(),)).await?;
+            self.call(&path, CHROMA, "setKeyRow", &(row.as_slice(),))
+                .await?;
         }
         self.call(&path, CHROMA, "setCustom", &()).await?;
         Ok(())
@@ -257,10 +325,13 @@ impl Daemon {
                 .build()
         };
         let owner = MessageStream::for_match_rule(owner, &self.conn, None).await?;
-        let added = MessageStream::for_match_rule(devices("device_added")?, &self.conn, None).await?;
-        let removed = MessageStream::for_match_rule(devices("device_removed")?, &self.conn, None).await?;
+        let added =
+            MessageStream::for_match_rule(devices("device_added")?, &self.conn, None).await?;
+        let removed =
+            MessageStream::for_match_rule(devices("device_removed")?, &self.conn, None).await?;
         let owner = owner.filter_map(|m| async move { m.ok().and_then(|m| owner_changed(&m)) });
-        let devs = stream::select(added, removed).filter_map(|m| async move { m.ok().map(|_| DaemonEvent::DevicesChanged) });
+        let devs = stream::select(added, removed)
+            .filter_map(|m| async move { m.ok().map(|_| DaemonEvent::DevicesChanged) });
         Ok(stream::select(owner, devs))
     }
 }
@@ -272,7 +343,10 @@ mod tests {
     #[test]
     fn owner_events() {
         assert_eq!(owner_event("org.razer", ""), Some(DaemonEvent::DaemonLost));
-        assert_eq!(owner_event("org.razer", ":1.42"), Some(DaemonEvent::DaemonBack));
+        assert_eq!(
+            owner_event("org.razer", ":1.42"),
+            Some(DaemonEvent::DaemonBack)
+        );
         assert_eq!(owner_event("org.other", ""), None);
     }
 

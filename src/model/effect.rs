@@ -133,22 +133,41 @@ pub fn uses_colour(kind: EffectKind, variant: Variant) -> bool {
 
 #[cfg(test)]
 mod tests {
-    use super::super::caps::{capabilities, Zone};
+    use super::super::caps::{Zone, capabilities};
     use super::*;
     use EffectKind::*;
     use Variant::*;
 
     fn zone(xml: &str, dims: Option<(u8, u8)>, id: &str) -> Zone {
-        capabilities(xml, dims).unwrap().zones.into_iter().find(|z| z.id == id).unwrap()
+        capabilities(xml, dims)
+            .unwrap()
+            .zones
+            .into_iter()
+            .find(|z| z.id == id)
+            .unwrap()
     }
     fn main_zone() -> Zone {
-        zone(include_str!("../../tests/fixtures/huntsman_mini.xml"), Some((5, 15)), "main")
+        zone(
+            include_str!("../../tests/fixtures/huntsman_mini.xml"),
+            Some((5, 15)),
+            "main",
+        )
     }
     fn logo_zone() -> Zone {
-        zone(include_str!("../../tests/fixtures/deathadder_v2.xml"), None, "logo")
+        zone(
+            include_str!("../../tests/fixtures/deathadder_v2.xml"),
+            None,
+            "logo",
+        )
     }
     fn s(kind: EffectKind, colour: [u8; 3]) -> EffectSetting {
-        EffectSetting { kind, colour, variant: Single, speed: Speed::Medium, wave: WaveDir::LeftToRight }
+        EffectSetting {
+            kind,
+            colour,
+            variant: Single,
+            speed: Speed::Medium,
+            wave: WaveDir::LeftToRight,
+        }
     }
     fn random(mut e: EffectSetting) -> EffectSetting {
         e.variant = Random;
@@ -159,13 +178,20 @@ mod tests {
     fn static_call() {
         assert_eq!(
             main_zone().call_for(&s(Static, [1, 2, 3])),
-            Some(Call { interface: "razer.device.lighting.chroma".into(), method: "setStatic".into(), args: Args::Rgb(1, 2, 3) })
+            Some(Call {
+                interface: "razer.device.lighting.chroma".into(),
+                method: "setStatic".into(),
+                args: Args::Rgb(1, 2, 3)
+            })
         );
     }
     #[test]
     fn logo_breath_random() {
         let c = logo_zone().call_for(&random(s(Breathing, [0; 3]))).unwrap();
-        assert_eq!((c.method.as_str(), c.args), ("setLogoBreathRandom", Args::None));
+        assert_eq!(
+            (c.method.as_str(), c.args),
+            ("setLogoBreathRandom", Args::None)
+        );
     }
     #[test]
     fn wave_dir_r2l() {
@@ -177,28 +203,46 @@ mod tests {
     fn reactive_long() {
         let mut e = s(Reactive, [9, 9, 9]);
         e.speed = Speed::Long;
-        assert_eq!(main_zone().call_for(&e).unwrap().args, Args::RgbSpeed(9, 9, 9, 3));
+        assert_eq!(
+            main_zone().call_for(&e).unwrap().args,
+            Args::RgbSpeed(9, 9, 9, 3)
+        );
     }
     #[test]
     fn starlight_random_speed() {
         let mut e = random(s(Starlight, [0; 3]));
         e.speed = Speed::Short;
         let c = main_zone().call_for(&e).unwrap();
-        assert_eq!((c.method.as_str(), c.args), ("setStarlightRandom", Args::Byte(1)));
+        assert_eq!(
+            (c.method.as_str(), c.args),
+            ("setStarlightRandom", Args::Byte(1))
+        );
     }
     #[test]
     fn ripple_call() {
         let c = main_zone().call_for(&s(Ripple, [4, 5, 6])).unwrap();
-        assert_eq!((c.interface.as_str(), c.args), ("razer.device.lighting.custom", Args::RgbDouble(4, 5, 6, 0.05)));
+        assert_eq!(
+            (c.interface.as_str(), c.args),
+            (
+                "razer.device.lighting.custom",
+                Args::RgbDouble(4, 5, 6, 0.05)
+            )
+        );
     }
     #[test]
     fn ripple_random() {
         let c = main_zone().call_for(&random(s(Ripple, [0; 3]))).unwrap();
-        assert_eq!((c.method.as_str(), c.args), ("setRippleRandomColour", Args::Double(0.05)));
+        assert_eq!(
+            (c.method.as_str(), c.args),
+            ("setRippleRandomColour", Args::Double(0.05))
+        );
     }
     #[test]
     fn off_and_custom() {
-        assert_eq!(logo_zone().call_for(&s(Off, [0; 3])).unwrap().method, "setLogoNone");
+        assert_eq!(
+            logo_zone().call_for(&s(Off, [0; 3])).unwrap().method,
+            "setLogoNone"
+        );
         assert_eq!(main_zone().call_for(&s(Custom, [0; 3])), None);
     }
     #[test]

@@ -34,8 +34,18 @@ impl App {
         S: 'static,
         F: Future<Output = zbus::Result<()>> + 'static,
     {
-        let Some(daemon) = self.daemon.borrow().clone() else { return };
-        let Some(Pending { serial, prev, next, send }) = edit(self, daemon) else { return };
+        let Some(daemon) = self.daemon.borrow().clone() else {
+            return;
+        };
+        let Some(Pending {
+            serial,
+            prev,
+            next,
+            send,
+        }) = edit(self, daemon)
+        else {
+            return;
+        };
         refresh(self, &serial);
         let app = self.clone();
         let _ = slint::spawn_local(async move {

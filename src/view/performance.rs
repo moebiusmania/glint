@@ -25,7 +25,11 @@ fn dpi_label(v: u32) -> String {
         return v.to_string();
     }
     let tenths = (f64::from(v) / 100.0).round_ties_even() as u32;
-    if tenths.is_multiple_of(10) { format!("{}K", tenths / 10) } else { format!("{}.{}K", tenths / 10, tenths % 10) }
+    if tenths.is_multiple_of(10) {
+        format!("{}K", tenths / 10)
+    } else {
+        format!("{}.{}K", tenths / 10, tenths % 10)
+    }
 }
 
 /// A slider value as a DPI the device accepts: a multiple of the step inside [100, max].
@@ -119,7 +123,11 @@ mod tests {
     }
 
     fn state(dpi: Option<(u16, u16, u16)>, poll_rate: Option<u16>) -> DeviceState {
-        DeviceState { zones: Vec::new(), dpi, poll_rate }
+        DeviceState {
+            zones: Vec::new(),
+            dpi,
+            poll_rate,
+        }
     }
 
     #[test]

@@ -32,16 +32,30 @@ impl Zone {
             EffectKind::Breathing => (format!("set{p}BreathSingle"), Args::Rgb(r, g, b)),
             EffectKind::Spectrum => (format!("set{p}Spectrum"), Args::None),
             EffectKind::Wave => (format!("set{p}Wave"), Args::Int(s.wave.byte().into())),
-            EffectKind::Reactive => (format!("set{p}Reactive"), Args::RgbSpeed(r, g, b, s.speed.byte())),
-            EffectKind::Starlight if random => (format!("set{p}StarlightRandom"), Args::Byte(s.speed.byte())),
-            EffectKind::Starlight => (format!("set{p}StarlightSingle"), Args::RgbSpeed(r, g, b, s.speed.byte())),
-            EffectKind::Ripple if random => ("setRippleRandomColour".into(), Args::Double(RIPPLE_REFRESH)),
+            EffectKind::Reactive => (
+                format!("set{p}Reactive"),
+                Args::RgbSpeed(r, g, b, s.speed.byte()),
+            ),
+            EffectKind::Starlight if random => {
+                (format!("set{p}StarlightRandom"), Args::Byte(s.speed.byte()))
+            }
+            EffectKind::Starlight => (
+                format!("set{p}StarlightSingle"),
+                Args::RgbSpeed(r, g, b, s.speed.byte()),
+            ),
+            EffectKind::Ripple if random => {
+                ("setRippleRandomColour".into(), Args::Double(RIPPLE_REFRESH))
+            }
             EffectKind::Ripple => ("setRipple".into(), Args::RgbDouble(r, g, b, RIPPLE_REFRESH)),
             EffectKind::Off => (format!("set{p}None"), Args::None),
             EffectKind::Custom => return None,
         };
         let interface = self.methods.get(&method)?.clone();
-        Some(Call { interface, method, args })
+        Some(Call {
+            interface,
+            method,
+            args,
+        })
     }
 }
 
@@ -64,7 +78,8 @@ fn label(prefix: &str) -> String {
 }
 
 pub fn capabilities(xml: &str, matrix_dims: Option<(u8, u8)>) -> Result<Capabilities, CapsError> {
-    let node = zbus_xml::Node::from_reader(xml.as_bytes()).map_err(|e| CapsError::Xml(e.to_string()))?;
+    let node =
+        zbus_xml::Node::from_reader(xml.as_bytes()).map_err(|e| CapsError::Xml(e.to_string()))?;
     let mut all: HashMap<String, String> = HashMap::new();
     for iface in node.interfaces() {
         let name = iface.name().to_string();
@@ -96,18 +111,28 @@ pub fn capabilities(xml: &str, matrix_dims: Option<(u8, u8)>) -> Result<Capabili
             (EffectKind::Off, has("None")),
             (EffectKind::Custom, p.is_empty() && matrix.is_some()),
         ];
-        let effects = candidates.into_iter().filter(|c| c.1).map(|c| c.0).collect();
+        let effects = candidates
+            .into_iter()
+            .filter(|c| c.1)
+            .map(|c| c.0)
+            .collect();
         let methods = if p.is_empty() {
             lighting.clone()
         } else {
             lighting
                 .iter()
-                .filter(|(m, _)| m.starts_with(&format!("set{p}")) || m.starts_with(&format!("get{p}")))
+                .filter(|(m, _)| {
+                    m.starts_with(&format!("set{p}")) || m.starts_with(&format!("get{p}"))
+                })
                 .map(|(m, i)| (m.clone(), i.clone()))
                 .collect()
         };
         zones.push(Zone {
-            id: if p.is_empty() { "main".into() } else { p.to_lowercase() },
+            id: if p.is_empty() {
+                "main".into()
+            } else {
+                p.to_lowercase()
+            },
             label: label(p),
             prefix: p.into(),
             effects,
@@ -118,7 +143,9 @@ pub fn capabilities(xml: &str, matrix_dims: Option<(u8, u8)>) -> Result<Capabili
     Ok(Capabilities {
         zones,
         matrix,
-        dpi: ["setDPI", "getDPI", "maxDPI"].iter().all(|m| all.contains_key(*m)),
+        dpi: ["setDPI", "getDPI", "maxDPI"]
+            .iter()
+            .all(|m| all.contains_key(*m)),
         poll_rate: all.contains_key("setPollRate"),
     })
 }
@@ -137,9 +164,17 @@ mod tests {
         assert_eq!(c.zones.len(), 1);
         let z = &c.zones[0];
         assert_eq!(z.id, "main");
-        assert_eq!(z.effects, vec![Static, Breathing, Spectrum, Wave, Reactive, Starlight, Ripple, Off, Custom]);
+        assert_eq!(
+            z.effects,
+            vec![
+                Static, Breathing, Spectrum, Wave, Reactive, Starlight, Ripple, Off, Custom
+            ]
+        );
         assert_eq!(z.methods["setRipple"], "razer.device.lighting.custom");
-        assert_eq!(z.methods["setBrightness"], "razer.device.lighting.brightness");
+        assert_eq!(
+            z.methods["setBrightness"],
+            "razer.device.lighting.brightness"
+        );
         assert!(z.has_brightness);
         assert_eq!(c.matrix, Some((5, 15)));
         assert!(!c.dpi && !c.poll_rate);

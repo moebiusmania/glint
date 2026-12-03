@@ -25,11 +25,18 @@ impl Editor {
     fn load(serial: &str, brush: [u8; 3]) -> Editor {
         let path = painting_path(serial);
         let painting = path.as_deref().map(load_painting).unwrap_or_default();
-        Editor { painting, path, brush }
+        Editor {
+            painting,
+            path,
+            brush,
+        }
     }
 
     fn save(&self) -> io::Result<()> {
-        let path = self.path.as_deref().ok_or_else(|| io::Error::other("no config directory"))?;
+        let path = self
+            .path
+            .as_deref()
+            .ok_or_else(|| io::Error::other("no config directory"))?;
         save_painting(path, &self.painting)
     }
 }
@@ -39,7 +46,9 @@ impl App {
         let app = self.clone();
         w.on_editor_opened(move || app.push_painting());
         let app = self.clone();
-        w.on_key_clicked(move |row, col| app.paint(|p, brush, dims| editor::click(p, row, col, brush, dims).map(|r| vec![r])));
+        w.on_key_clicked(move |row, col| {
+            app.paint(|p, brush, dims| editor::click(p, row, col, brush, dims).map(|r| vec![r]))
+        });
         let app = self.clone();
         w.on_fill_all(move || app.paint(|p, brush, dims| Some(editor::fill(p, brush, dims))));
         let app = self.clone();
@@ -62,8 +71,11 @@ impl App {
         let mut map = self.editors.borrow_mut();
         map.retain(|serial, _| s.devices.iter().any(|d| &d.id.serial == serial));
         for d in s.devices.iter().filter(|d| d.caps.matrix.is_some()) {
-            let brush = lighting.get(&d.id.serial).map_or(lv::ACCENT, |ui| ui.setting.colour);
-            map.entry(d.id.serial.clone()).or_insert_with(|| Editor::load(&d.id.serial, brush));
+            let brush = lighting
+                .get(&d.id.serial)
+                .map_or(lv::ACCENT, |ui| ui.setting.colour);
+            map.entry(d.id.serial.clone())
+                .or_insert_with(|| Editor::load(&d.id.serial, brush));
         }
     }
 
@@ -77,7 +89,9 @@ impl App {
     }
 
     fn set_brush(&self, rgb: [u8; 3]) {
-        let Some(serial) = self.state.borrow().selected.clone() else { return };
+        let Some(serial) = self.state.borrow().selected.clone() else {
+            return;
+        };
         if let Some(ed) = self.editors.borrow_mut().get_mut(&serial) {
             ed.brush = rgb;
         }
@@ -93,9 +107,13 @@ impl App {
         let job = {
             let s = self.state.borrow();
             let Some(d) = s.selected() else { return };
-            let Some((rows, cols)) = d.caps.matrix else { return };
+            let Some((rows, cols)) = d.caps.matrix else {
+                return;
+            };
             let map = self.editors.borrow();
-            let Some(ed) = map.get(&d.id.serial) else { return };
+            let Some(ed) = map.get(&d.id.serial) else {
+                return;
+            };
             (d.id.serial.clone(), key_rows(&ed.painting, rows, cols))
         };
         self.send_rows(job.0, job.1, None);
@@ -109,8 +127,12 @@ impl App {
             let Some(d) = s.selected() else { return };
             let Some(dims) = d.caps.matrix else { return };
             let mut map = self.editors.borrow_mut();
-            let Some(ed) = map.get_mut(&d.id.serial) else { return };
-            let Some(rows) = edit(&mut ed.painting, ed.brush, dims) else { return };
+            let Some(ed) = map.get_mut(&d.id.serial) else {
+                return;
+            };
+            let Some(rows) = edit(&mut ed.painting, ed.brush, dims) else {
+                return;
+            };
             let save = ed.save().err().map(|e| editor::save_error(&e));
             (d.id.serial.clone(), rows, save)
         };
@@ -126,7 +148,9 @@ impl App {
         {
             w.set_card_error(e.into());
         }
-        let Some(daemon) = self.daemon.borrow().clone() else { return };
+        let Some(daemon) = self.daemon.borrow().clone() else {
+            return;
+        };
         let app = self.clone();
         let _ = slint::spawn_local(async move {
             let push = daemon.push_rows(&serial, &rows).await;

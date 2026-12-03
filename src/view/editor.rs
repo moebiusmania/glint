@@ -13,7 +13,13 @@ fn cell(row: i32, col: i32, (rows, cols): (u8, u8)) -> Option<(u8, u8)> {
 
 /// Toggle the clicked key with the brush and return the one `setKeyRow`
 /// payload to send, or `None` (nothing changes) for an inert key.
-pub fn click(p: &mut Painting, row: i32, col: i32, brush: [u8; 3], dims: (u8, u8)) -> Option<Vec<u8>> {
+pub fn click(
+    p: &mut Painting,
+    row: i32,
+    col: i32,
+    brush: [u8; 3],
+    dims: (u8, u8),
+) -> Option<Vec<u8>> {
     let (r, c) = cell(row, col, dims)?;
     p.toggle(r, c, brush);
     Some(key_row(p, r, dims.1))
@@ -44,7 +50,11 @@ pub fn save_error(e: &impl std::fmt::Display) -> String {
 /// The card error after a paint action: the push error, then the save error,
 /// each on its own line; empty when both succeeded.
 pub fn paint_error(push: Option<String>, save: Option<String>) -> String {
-    [push, save].into_iter().flatten().collect::<Vec<_>>().join("\n")
+    [push, save]
+        .into_iter()
+        .flatten()
+        .collect::<Vec<_>>()
+        .join("\n")
 }
 
 #[cfg(test)]
@@ -113,7 +123,10 @@ mod tests {
 
     #[test]
     fn error_texts() {
-        assert_eq!(save_error(&"disk full"), "Couldn't save painting: disk full");
+        assert_eq!(
+            save_error(&"disk full"),
+            "Couldn't save painting: disk full"
+        );
         assert_eq!(paint_error(None, None), "");
         assert_eq!(paint_error(Some("a".into()), None), "a");
         assert_eq!(paint_error(None, Some("b".into())), "b");

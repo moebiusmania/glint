@@ -44,7 +44,9 @@ const FALLBACK_LOCALE: &str = "en_US";
 /// for `locale` (falling back to en_US, then the key id), or a plain grid.
 pub fn layout_for(vid_pid: (u16, u16), locale: &str, dims: (u8, u8)) -> KeyboardLayout {
     for src in EMBEDDED {
-        let Ok(file) = toml::from_str::<LayoutFile>(src) else { continue };
+        let Ok(file) = toml::from_str::<LayoutFile>(src) else {
+            continue;
+        };
         if (file.vid_pid[0], file.vid_pid[1]) != vid_pid {
             continue;
         }
@@ -78,7 +80,11 @@ fn grid((rows, cols): (u8, u8)) -> KeyboardLayout {
         rows: (0..rows)
             .map(|r| {
                 (0..cols)
-                    .map(|c| LayoutKey { label: format!("{r},{c}"), width: 1.0, matrix: Some((r, c)) })
+                    .map(|c| LayoutKey {
+                        label: format!("{r},{c}"),
+                        width: 1.0,
+                        matrix: Some((r, c)),
+                    })
                     .collect()
             })
             .collect(),
@@ -94,12 +100,20 @@ mod tests {
         let l = layout_for((0x1532, 0x0257), "it_IT", (5, 15));
         assert_eq!(l.rows.len(), 5);
         assert_eq!(l.rows[1][12].label, "+");
-        assert!(l.rows.iter().flatten().all(|k| k.matrix.is_none_or(|(r, c)| r < 5 && c < 15)));
+        assert!(
+            l.rows
+                .iter()
+                .flatten()
+                .all(|k| k.matrix.is_none_or(|(r, c)| r < 5 && c < 15))
+        );
     }
 
     #[test]
     fn huntsman_unknown_locale_falls_back() {
-        assert_eq!(layout_for((0x1532, 0x0257), "xx_XX", (5, 15)).rows[1][12].label, "]");
+        assert_eq!(
+            layout_for((0x1532, 0x0257), "xx_XX", (5, 15)).rows[1][12].label,
+            "]"
+        );
     }
 
     #[test]

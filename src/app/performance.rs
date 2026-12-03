@@ -10,7 +10,12 @@ impl App {
     pub(super) fn wire_performance(&self, w: &AppWindow) {
         let app = self.clone();
         w.on_dpi_released(move |v| {
-            let max = app.state.borrow().selected().and_then(|d| d.state.dpi).map_or(DPI_MIN, |(_, _, m)| m);
+            let max = app
+                .state
+                .borrow()
+                .selected()
+                .and_then(|d| d.state.dpi)
+                .map_or(DPI_MIN, |(_, _, m)| m);
             app.change_perf(PerfChange::Dpi(pv::snap_dpi(v as f32, max)));
         });
         let app = self.clone();
@@ -41,10 +46,21 @@ impl App {
                         }
                     }
                 };
-                Some(Pending { serial, prev, next: change, send })
+                Some(Pending {
+                    serial,
+                    prev,
+                    next: change,
+                    send,
+                })
             },
             |app, serial, prev, next| {
-                if let Some(d) = app.state.borrow_mut().devices.iter_mut().find(|d| d.id.serial == serial) {
+                if let Some(d) = app
+                    .state
+                    .borrow_mut()
+                    .devices
+                    .iter_mut()
+                    .find(|d| d.id.serial == serial)
+                {
                     next.revert_if_current(*prev, &mut d.state);
                 }
             },
@@ -54,12 +70,18 @@ impl App {
 
     /// Re-push the Performance cards and rail meta if `serial` is still selected.
     fn push_perf(&self, serial: &str) {
-        let Some(w) = self.window.upgrade() else { return };
+        let Some(w) = self.window.upgrade() else {
+            return;
+        };
         let s = self.state.borrow();
         if s.selected.as_deref() != Some(serial) {
             return;
         }
-        w.set_devices(model(s.devices.iter().map(|d| super::device_item(d, Some(serial)))));
+        w.set_devices(model(
+            s.devices
+                .iter()
+                .map(|d| super::device_item(d, Some(serial))),
+        ));
         if let Some(d) = s.selected() {
             push_performance(&w, d);
         }
@@ -71,7 +93,11 @@ pub(super) fn push_performance(w: &AppWindow, d: &DeviceInfo) {
     w.set_has_dpi(dpi.is_some());
     w.set_dpi(dpi.map_or(0, |(x, _, _)| i32::from(x)));
     w.set_dpi_max(dpi.map_or(0, |(_, _, m)| i32::from(m)));
-    w.set_dpi_scale(model(pv::dpi_scale(dpi.map_or(DPI_MIN, |(_, _, m)| m)).into_iter().map(Into::into)));
+    w.set_dpi_scale(model(
+        pv::dpi_scale(dpi.map_or(DPI_MIN, |(_, _, m)| m))
+            .into_iter()
+            .map(Into::into),
+    ));
     w.set_has_poll(d.state.poll_rate.is_some());
     w.set_poll_rate(d.state.poll_rate.map_or(0, i32::from));
 }

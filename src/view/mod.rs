@@ -12,7 +12,9 @@ use crate::model::effect::EffectKind;
 pub enum DaemonStatus {
     #[default]
     Connecting,
-    Running { version: String },
+    Running {
+        version: String,
+    },
     NotRunning,
 }
 
@@ -120,7 +122,10 @@ pub fn info_rows(d: &DeviceInfo, daemon_version: &str) -> Vec<(String, String)> 
         row("Type", type_line(d)),
         row("Serial number", d.id.serial.clone()),
         row("Firmware", d.id.firmware.clone()),
-        row("VID:PID", format!("{:04x}:{:04x}", d.id.vid_pid.0, d.id.vid_pid.1)),
+        row(
+            "VID:PID",
+            format!("{:04x}:{:04x}", d.id.vid_pid.0, d.id.vid_pid.1),
+        ),
     ];
     if let Some(l) = &d.id.layout {
         rows.push(row("Keyboard layout", l.clone()));
@@ -155,11 +160,21 @@ mod tests {
     use EffectKind::*;
 
     fn zs() -> ZoneState {
-        ZoneState { effect: None, colour: None, brightness: Some(1.0), speed: None, wave: None }
+        ZoneState {
+            effect: None,
+            colour: None,
+            brightness: Some(1.0),
+            speed: None,
+            wave: None,
+        }
     }
 
     fn kb() -> DeviceInfo {
-        let caps = capabilities(include_str!("../../tests/fixtures/huntsman_mini.xml"), Some((5, 15))).unwrap();
+        let caps = capabilities(
+            include_str!("../../tests/fixtures/huntsman_mini.xml"),
+            Some((5, 15)),
+        )
+        .unwrap();
         DeviceInfo {
             id: Identity {
                 serial: "KB1".into(),
@@ -170,13 +185,18 @@ mod tests {
                 vid_pid: (0x1532, 0x0257),
                 layout: Some("it_IT".into()),
             },
-            state: DeviceState { zones: vec![zs(); caps.zones.len()], dpi: None, poll_rate: None },
+            state: DeviceState {
+                zones: vec![zs(); caps.zones.len()],
+                dpi: None,
+                poll_rate: None,
+            },
             caps,
         }
     }
 
     fn mouse_with_poll(poll: Option<u16>) -> DeviceInfo {
-        let caps = capabilities(include_str!("../../tests/fixtures/deathadder_v2.xml"), None).unwrap();
+        let caps =
+            capabilities(include_str!("../../tests/fixtures/deathadder_v2.xml"), None).unwrap();
         DeviceInfo {
             id: Identity {
                 serial: "M1".into(),
@@ -187,7 +207,11 @@ mod tests {
                 vid_pid: (0x1532, 0x0084),
                 layout: None,
             },
-            state: DeviceState { zones: vec![zs(); caps.zones.len()], dpi: Some((1800, 1800, 20000)), poll_rate: poll },
+            state: DeviceState {
+                zones: vec![zs(); caps.zones.len()],
+                dpi: Some((1800, 1800, 20000)),
+                poll_rate: poll,
+            },
             caps,
         }
     }
@@ -204,7 +228,9 @@ mod tests {
 
     fn state_with(serials: &[&str], sel: Option<&str>) -> AppState {
         AppState {
-            status: Running { version: "3.12.4".into() },
+            status: Running {
+                version: "3.12.4".into(),
+            },
             devices: serials.iter().map(|s| dev(s)).collect(),
             selected: sel.map(String::from),
         }
@@ -212,12 +238,18 @@ mod tests {
 
     #[test]
     fn tabs_keyboard() {
-        assert_eq!(tabs(&kb().caps), vec![Tab::Lighting, Tab::KeyEditor, Tab::Device]);
+        assert_eq!(
+            tabs(&kb().caps),
+            vec![Tab::Lighting, Tab::KeyEditor, Tab::Device]
+        );
     }
 
     #[test]
     fn tabs_mouse() {
-        assert_eq!(tabs(&mouse().caps), vec![Tab::Lighting, Tab::Performance, Tab::Device]);
+        assert_eq!(
+            tabs(&mouse().caps),
+            vec![Tab::Lighting, Tab::Performance, Tab::Device]
+        );
     }
 
     #[test]
@@ -255,7 +287,17 @@ mod tests {
         assert!(r.contains(&("Keyboard layout".into(), "it_IT".into())));
         assert!(r.contains(&("Driver".into(), "OpenRazer daemon 3.12.4".into())));
         let keys: Vec<_> = r.iter().map(|(k, _)| k.as_str()).collect();
-        assert_eq!(keys, ["Type", "Serial number", "Firmware", "VID:PID", "Keyboard layout", "Driver"]);
+        assert_eq!(
+            keys,
+            [
+                "Type",
+                "Serial number",
+                "Firmware",
+                "VID:PID",
+                "Keyboard layout",
+                "Driver"
+            ]
+        );
     }
 
     #[test]
@@ -285,7 +327,10 @@ mod tests {
 
     #[test]
     fn set_devices_keeps_not_running_status() {
-        let mut s = AppState { status: NotRunning, ..Default::default() };
+        let mut s = AppState {
+            status: NotRunning,
+            ..Default::default()
+        };
         s.set_devices(vec![dev("a")]);
         assert!(matches!(s.status, NotRunning));
     }
@@ -308,7 +353,16 @@ mod tests {
 
     #[test]
     fn daemon_line_running() {
-        assert_eq!(daemon_line(&Running { version: "3.12.4".into() }, 2).1, "v3.12.4 · 2 devices found");
+        assert_eq!(
+            daemon_line(
+                &Running {
+                    version: "3.12.4".into()
+                },
+                2
+            )
+            .1,
+            "v3.12.4 · 2 devices found"
+        );
     }
 
     #[test]
