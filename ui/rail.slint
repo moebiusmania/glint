@@ -122,12 +122,64 @@ component RetryButton inherits Pressable {
     }
 }
 
+// A labelled on/off switch row; the whole row is the hit target.
+component SwitchRow inherits Pressable {
+    in property <string> text;
+    in property <string> detail;
+    label: root.text;
+    checkable: true;
+    border-radius: 4px;
+
+    HorizontalLayout {
+        spacing: 10px;
+        VerticalLayout {
+            horizontal-stretch: 1;
+            alignment: center;
+            Text {
+                text: root.text;
+                font-size: 12px;
+                color: Theme.chrome-glyph;
+            }
+            Text {
+                text: root.detail;
+                font-size: 11px;
+                color: Theme.muted;
+                overflow: elide;
+            }
+        }
+        VerticalLayout {
+            alignment: center;
+            Rectangle {
+                width: 30px;
+                height: 16px;
+                border-radius: 8px;
+                background: root.checked ? Theme.accent : Theme.off;
+                animate background { duration: 120ms; }
+                Rectangle {
+                    x: root.checked ? parent.width - self.width - 2px : 2px;
+                    y: 2px;
+                    width: 12px;
+                    height: 12px;
+                    border-radius: 6px;
+                    background: root.checked ? Theme.bg : Theme.chrome-glyph;
+                    animate x { duration: 120ms; easing: ease-out; }
+                }
+            }
+        }
+    }
+}
+
 export component DaemonCard inherits Rectangle {
     in property <string> title;
     in property <string> detail;
     in property <bool> running;
+    in property <bool> sync-effects;
     callback retry();
+    callback set-sync-effects(bool);
 
+    // The switch row has no maximum height: keep the card at its content
+    // height and let the rail's spacer take the rest.
+    vertical-stretch: 0;
     border-radius: 6px;
     background: #121214;
     border-width: 1px;
@@ -165,6 +217,16 @@ export component DaemonCard inherits Rectangle {
                 clicked => { root.retry(); }
             }
         }
+        if root.running: Rectangle {
+            height: 1px;
+            background: #1f1f22;
+        }
+        if root.running: SwitchRow {
+            text: "Sync lighting";
+            detail: "Mirror effects across devices";
+            checked: root.sync-effects;
+            clicked => { root.set-sync-effects(!root.sync-effects); }
+        }
     }
 }
 
@@ -173,8 +235,10 @@ export component DeviceRail inherits Rectangle {
     in property <string> daemon-title;
     in property <string> daemon-detail;
     in property <bool> daemon-running;
+    in property <bool> sync-effects;
     callback select-device(string);
     callback retry-daemon();
+    callback set-sync-effects(bool);
 
     min-width: 260px;
     preferred-width: 280px;
@@ -209,7 +273,9 @@ export component DeviceRail inherits Rectangle {
             title: root.daemon-title;
             detail: root.daemon-detail;
             running: root.daemon-running;
+            sync-effects: root.sync-effects;
             retry => { root.retry-daemon(); }
+            set-sync-effects(on) => { root.set-sync-effects(on); }
         }
     }
 

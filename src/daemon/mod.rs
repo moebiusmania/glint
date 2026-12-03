@@ -1,10 +1,11 @@
 //! zbus client for the OpenRazer daemon (`org.razer` on the session bus).
 
-use crate::model::caps::{Capabilities, Zone, capabilities};
+use crate::model::caps::{Capabilities, CapsError, Zone, capabilities};
 use crate::model::effect::{
     Args, Call, EffectKind, Speed, Variant, WaveDir, first_colour, parse_effect, speed_from_daemon,
     wave_from_daemon,
 };
+use futures_util::future::{join, join_all, join3, join5};
 use futures_util::{Stream, StreamExt, stream};
 use zbus::{Connection, Message, MessageStream, message::Type as MsgType};
 
@@ -14,11 +15,38 @@ const MISC: &str = "razer.device.misc";
 const DPI: &str = "razer.device.dpi";
 const CHROMA: &str = "razer.device.lighting.chroma";
 
+/// What `getDeviceType` reports.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum DeviceKind {
+    Keyboard,
+    Mouse,
+    Other(String),
+}
+
+impl DeviceKind {
+    pub fn parse(s: &str) -> DeviceKind {
+        match s {
+            "keyboard" => DeviceKind::Keyboard,
+            "mouse" => DeviceKind::Mouse,
+            other => DeviceKind::Other(other.to_string()),
+        }
+    }
+
+    /// The daemon's name for the kind.
+    pub fn name(&self) -> &str {
+        match self {
+            DeviceKind::Keyboard => "keyboard",
+            DeviceKind::Mouse => "mouse",
+            DeviceKind::Other(s) => s,
+        }
+    }
+}
+
 #[derive(Debug, Clone, PartialEq)]
 pub struct Identity {
     pub serial: String,
     pub name: String,
-    pub kind: String,
+    pub kind: DeviceKind,
     pub firmware: String,
     pub driver: String,
     pub vid_pid: (u16, u16),
@@ -57,6 +85,14 @@ pub enum DaemonEvent {
     DaemonBack,
 }
 
+#[derive(Debug, thiserror::Error)]
+pub enum LoadError {
+    #[error(transparent)]
+    Bus(#[from] zbus::Error),
+    #[error(transparent)]
+    Caps(#[from] CapsError),
+}
+
 /// Map a `NameOwnerChanged` for `name` with `new_owner` to an event.
 fn owner_event(name: &str, new_owner: &str) -> Option<DaemonEvent> {
     if name != SERVICE {
@@ -80,6 +116,15 @@ fn device_path(serial: &str) -> String {
 
 fn brightness_method(prefix: &str, verb: &str) -> String {
     format!("{verb}{prefix}Brightness")
+}
+
+/// The first two values of a daemon `ai` reply as `u16`s; `None` when the
+/// reply is short or a value is out of range.
+fn u16_pair(v: &[i32]) -> Option<(u16, u16)> {
+    match v {
+        [a, b, ..] => Some((u16::try_from(*a).ok()?, u16::try_from(*b).ok()?)),
+        _ => None,
+    }
 }
 
 #[derive(Clone)]
@@ -117,6 +162,15 @@ impl Daemon {
         msg.body().deserialize()
     }
 
+    /// A zone getter, if the zone has it and the read succeeds.
+    async fn zone_get<T>(&self, serial: &str, zone: &Zone, method: String) -> Option<T>
+    where
+        T: for<'d> zbus::zvariant::DynamicDeserialize<'d>,
+    {
+        let iface = zone.methods.get(&method)?;
+        self.get(serial, iface, &method).await.ok()
+    }
+
     pub async fn version(&self) -> zbus::Result<String> {
         let msg = self
             .call(MANAGER_PATH, "razer.daemon", "version", &())
@@ -131,132 +185,116 @@ impl Daemon {
         msg.body().deserialize()
     }
 
-    pub async fn load(&self, serial: &str) -> zbus::Result<DeviceInfo> {
-        let xml: String = self
-            .get(serial, "org.freedesktop.DBus.Introspectable", "Introspect")
+    /// Whether the daemon copies effects (with their colours) and brightness
+    /// from one device to the others: true when any device does.
+    pub async fn sync_effects(&self) -> zbus::Result<bool> {
+        let msg = self
+            .call(MANAGER_PATH, "razer.devices", "getSyncEffects", &())
             .await?;
-        let has_matrix = self
-            .get::<bool>(serial, MISC, "hasMatrix")
-            .await
-            .unwrap_or(false);
-        let dims = if has_matrix {
-            self.get::<Vec<i32>>(serial, MISC, "getMatrixDimensions")
+        msg.body().deserialize()
+    }
+
+    /// Turn the daemon's effect sync on or off for every device. The daemon
+    /// forgets it on restart.
+    pub async fn set_sync_effects(&self, on: bool) -> zbus::Result<()> {
+        self.call(MANAGER_PATH, "razer.devices", "syncEffects", &(on,))
+            .await?;
+        Ok(())
+    }
+
+    /// Identity, capabilities and state of one device. The independent reads
+    /// are sent together, so a load costs a few round trips, not dozens.
+    pub async fn load(&self, serial: &str) -> Result<DeviceInfo, LoadError> {
+        let text = |method: &'static str| async move {
+            self.get::<String>(serial, MISC, method)
                 .await
-                .ok()
-                .and_then(|d| match d[..] {
-                    [r, c, ..] => Some((u8::try_from(r).ok()?, u8::try_from(c).ok()?)),
-                    _ => None,
-                })
+                .unwrap_or_default()
+        };
+        let ((xml, has_matrix, dims, vid_pid, layout), (name, kind, firmware), driver) = join3(
+            join5(
+                self.get::<String>(serial, "org.freedesktop.DBus.Introspectable", "Introspect"),
+                self.get::<bool>(serial, MISC, "hasMatrix"),
+                self.get::<Vec<i32>>(serial, MISC, "getMatrixDimensions"),
+                self.get::<Vec<i32>>(serial, MISC, "getVidPid"),
+                self.get::<String>(serial, MISC, "getKeyboardLayout"),
+            ),
+            join3(
+                text("getDeviceName"),
+                text("getDeviceType"),
+                text("getFirmware"),
+            ),
+            text("getDriverVersion"),
+        )
+        .await;
+        let dims = if has_matrix.unwrap_or(false) {
+            dims.ok().and_then(|d| match d[..] {
+                [r, c, ..] => Some((u8::try_from(r).ok()?, u8::try_from(c).ok()?)),
+                _ => None,
+            })
         } else {
             None
         };
-        let caps = capabilities(&xml, dims).map_err(|e| zbus::Error::Failure(e.to_string()))?;
-        let vid_pid = match self.get::<Vec<i32>>(serial, MISC, "getVidPid").await {
-            Ok(v) if v.len() >= 2 => (v[0] as u16, v[1] as u16),
-            _ => (0, 0),
-        };
+        let caps = capabilities(&xml?, dims)?;
         let id = Identity {
             serial: serial.to_string(),
-            name: self
-                .get(serial, MISC, "getDeviceName")
-                .await
-                .unwrap_or_default(),
-            kind: self
-                .get(serial, MISC, "getDeviceType")
-                .await
-                .unwrap_or_default(),
-            firmware: self
-                .get(serial, MISC, "getFirmware")
-                .await
-                .unwrap_or_default(),
-            driver: self
-                .get(serial, MISC, "getDriverVersion")
-                .await
-                .unwrap_or_default(),
-            vid_pid,
-            layout: self
-                .get::<String>(serial, MISC, "getKeyboardLayout")
-                .await
-                .ok(),
+            name,
+            kind: DeviceKind::parse(&kind),
+            firmware,
+            driver,
+            vid_pid: vid_pid.ok().and_then(|v| u16_pair(&v)).unwrap_or((0, 0)),
+            layout: layout.ok(),
         };
-        let state = self.read_state(serial, &caps).await?;
+        let state = self.read_state(serial, &caps).await;
         Ok(DeviceInfo { id, caps, state })
     }
 
-    pub async fn read_state(&self, serial: &str, caps: &Capabilities) -> zbus::Result<DeviceState> {
-        let mut zones = Vec::new();
-        for z in &caps.zones {
-            let p = &z.prefix;
-            let read = |method: String| z.methods.get(&method).cloned().map(|i| (i, method));
-            let effect = match read(format!("get{p}Effect")) {
-                Some((i, m)) => self
-                    .get::<String>(serial, &i, &m)
-                    .await
-                    .ok()
-                    .and_then(|n| parse_effect(&n)),
-                None => None,
-            };
-            let colour = match read(format!("get{p}EffectColors")) {
-                Some((i, m)) => self
-                    .get::<Vec<u8>>(serial, &i, &m)
-                    .await
-                    .ok()
-                    .and_then(|b| first_colour(&b)),
-                None => None,
-            };
-            let brightness = match read(brightness_method(p, "get")) {
-                Some((i, m)) => self.get::<f64>(serial, &i, &m).await.ok(),
-                None => None,
-            };
-            let speed = match read(format!("get{p}EffectSpeed")) {
-                Some((i, m)) => self
-                    .get::<i32>(serial, &i, &m)
-                    .await
-                    .ok()
-                    .and_then(speed_from_daemon),
-                None => None,
-            };
-            let wave = match read(format!("get{p}WaveDir")) {
-                Some((i, m)) => self
-                    .get::<i32>(serial, &i, &m)
-                    .await
-                    .ok()
-                    .and_then(wave_from_daemon),
-                None => None,
-            };
-            zones.push(ZoneState {
-                effect,
-                colour,
-                brightness,
-                speed,
-                wave,
-            });
+    async fn read_zone(&self, serial: &str, z: &Zone) -> ZoneState {
+        let p = &z.prefix;
+        let (effect, colour, brightness, speed, wave) = join5(
+            self.zone_get::<String>(serial, z, format!("get{p}Effect")),
+            self.zone_get::<Vec<u8>>(serial, z, format!("get{p}EffectColors")),
+            self.zone_get::<f64>(serial, z, brightness_method(p, "get")),
+            self.zone_get::<i32>(serial, z, format!("get{p}EffectSpeed")),
+            self.zone_get::<i32>(serial, z, format!("get{p}WaveDir")),
+        )
+        .await;
+        ZoneState {
+            effect: effect.and_then(|n| parse_effect(&n)),
+            colour: colour.and_then(|b| first_colour(&b)),
+            brightness,
+            speed: speed.and_then(speed_from_daemon),
+            wave: wave.and_then(wave_from_daemon),
         }
-        let dpi = if caps.dpi {
-            let xy = self.get::<Vec<i32>>(serial, DPI, "getDPI").await.ok();
-            let max = self.get::<i32>(serial, DPI, "maxDPI").await.ok();
-            match (xy, max) {
-                (Some(xy), Some(max)) if xy.len() >= 2 => {
-                    Some((xy[0] as u16, xy[1] as u16, max as u16))
-                }
-                _ => None,
+    }
+
+    /// Every readable setting of the device; a failed read leaves its field `None`.
+    pub async fn read_state(&self, serial: &str, caps: &Capabilities) -> DeviceState {
+        let zones = join_all(caps.zones.iter().map(|z| self.read_zone(serial, z)));
+        let dpi = async {
+            if !caps.dpi {
+                return None;
             }
-        } else {
-            None
+            let (xy, max) = join(
+                self.get::<Vec<i32>>(serial, DPI, "getDPI"),
+                self.get::<i32>(serial, DPI, "maxDPI"),
+            )
+            .await;
+            let (x, y) = u16_pair(&xy.ok()?)?;
+            Some((x, y, u16::try_from(max.ok()?).ok()?))
         };
-        let poll_rate = if caps.poll_rate {
-            self.get::<i32>(serial, MISC, "getPollRate")
-                .await
-                .ok()
-                .map(|r| r as u16)
-        } else {
-            None
+        let poll_rate = async {
+            if !caps.poll_rate {
+                return None;
+            }
+            let hz = self.get::<i32>(serial, MISC, "getPollRate").await.ok()?;
+            u16::try_from(hz).ok()
         };
-        Ok(DeviceState {
+        let (zones, (dpi, poll_rate)) = join(zones, join(dpi, poll_rate)).await;
+        DeviceState {
             zones,
             dpi,
             poll_rate,
-        })
+        }
     }
 
     pub async fn apply(&self, serial: &str, call: &Call) -> zbus::Result<()> {
@@ -285,8 +323,8 @@ impl Daemon {
         Ok(())
     }
 
-    pub async fn set_dpi(&self, serial: &str, dpi: u16) -> zbus::Result<()> {
-        self.call(&device_path(serial), DPI, "setDPI", &(dpi, dpi))
+    pub async fn set_dpi(&self, serial: &str, x: u16, y: u16) -> zbus::Result<()> {
+        self.call(&device_path(serial), DPI, "setDPI", &(x, y))
             .await?;
         Ok(())
     }
@@ -317,9 +355,12 @@ impl Daemon {
             .member("NameOwnerChanged")
             .arg(0, SERVICE)
             .build()?;
+        // Only the daemon's own signals: the bus resolves the well-known name
+        // to its current owner, so other clients can't trigger reloads.
         let devices = |member: &'static str| {
             zbus::MatchRule::builder()
                 .msg_type(MsgType::Signal)
+                .sender(SERVICE)
                 .interface("razer.devices")
                 .member(member)
                 .build()
@@ -359,5 +400,22 @@ mod tests {
     #[test]
     fn device_paths() {
         assert_eq!(device_path("PM1"), "/org/razer/device/PM1");
+    }
+
+    #[test]
+    fn u16_pairs_reject_out_of_range() {
+        assert_eq!(u16_pair(&[1800, 900, 7]), Some((1800, 900)));
+        assert_eq!(u16_pair(&[-1, 900]), None);
+        assert_eq!(u16_pair(&[70000, 900]), None);
+        assert_eq!(u16_pair(&[5]), None);
+    }
+
+    #[test]
+    fn device_kinds() {
+        assert_eq!(DeviceKind::parse("keyboard"), DeviceKind::Keyboard);
+        assert_eq!(DeviceKind::parse("mouse"), DeviceKind::Mouse);
+        let k = DeviceKind::parse("headset");
+        assert_eq!(k, DeviceKind::Other("headset".into()));
+        assert_eq!(k.name(), "headset");
     }
 }

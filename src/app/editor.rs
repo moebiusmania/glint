@@ -7,8 +7,9 @@
 use super::App;
 use crate::AppWindow;
 use glint::model::effect::EffectKind;
-use glint::model::paint::{Painting, key_rows, load_painting, painting_path, save_painting};
-use glint::view::editor;
+use glint::model::paint::{Painting, key_row, painting_path};
+use glint::model::store::{load_toml, save_toml};
+use glint::view::editor::{self, PushQueue};
 use glint::view::lighting as lv;
 use slint::Color;
 use std::io;
@@ -19,16 +20,24 @@ pub(super) struct Editor {
     pub(super) painting: Painting,
     path: Option<PathBuf>,
     brush: [u8; 3],
+    /// Matrix rows × columns.
+    dims: (u8, u8),
+    queue: PushQueue,
+    /// The last save's error, shown with the push result.
+    save_error: Option<String>,
 }
 
 impl Editor {
-    fn load(serial: &str, brush: [u8; 3]) -> Editor {
+    fn load(serial: &str, brush: [u8; 3], dims: (u8, u8)) -> Editor {
         let path = painting_path(serial);
-        let painting = path.as_deref().map(load_painting).unwrap_or_default();
+        let painting = path.as_deref().map(load_toml).unwrap_or_default();
         Editor {
             painting,
             path,
             brush,
+            dims,
+            queue: PushQueue::default(),
+            save_error: None,
         }
     }
 
@@ -36,23 +45,38 @@ impl Editor {
         let path = self
             .path
             .as_deref()
-            .ok_or_else(|| io::Error::other("no config directory"))?;
-        save_painting(path, &self.painting)
+            .ok_or_else(|| io::Error::other("no config directory, or an unusable device serial"))?;
+        save_toml(path, &self.painting)
+    }
+
+    fn all_rows(&self) -> std::ops::Range<u8> {
+        0..self.dims.0
     }
 }
 
 impl App {
     pub(super) fn wire_editor(&self, w: &AppWindow) {
         let app = self.clone();
-        w.on_editor_opened(move || app.push_painting());
-        let app = self.clone();
         w.on_key_clicked(move |row, col| {
-            app.paint(|p, brush, dims| editor::click(p, row, col, brush, dims).map(|r| vec![r]))
+            app.paint(|ed| {
+                let r = editor::click(&mut ed.painting, row, col, ed.brush, ed.dims)?;
+                Some(vec![r])
+            })
         });
         let app = self.clone();
-        w.on_fill_all(move || app.paint(|p, brush, dims| Some(editor::fill(p, brush, dims))));
+        w.on_fill_all(move || {
+            app.paint(|ed| {
+                ed.painting.fill(ed.dims.0, ed.dims.1, ed.brush);
+                Some(ed.all_rows().collect())
+            })
+        });
         let app = self.clone();
-        w.on_clear_all(move || app.paint(|p, _, dims| Some(editor::clear(p, dims))));
+        w.on_clear_all(move || {
+            app.paint(|ed| {
+                ed.painting.clear();
+                Some(ed.all_rows().collect())
+            })
+        });
         let app = self.clone();
         w.on_pick_brush(move |c| app.set_brush([c.red(), c.green(), c.blue()]));
         let app = self.clone();
@@ -70,12 +94,13 @@ impl App {
         let lighting = self.lighting.borrow();
         let mut map = self.editors.borrow_mut();
         map.retain(|serial, _| s.devices.iter().any(|d| &d.id.serial == serial));
-        for d in s.devices.iter().filter(|d| d.caps.matrix.is_some()) {
+        for d in &s.devices {
+            let Some(dims) = d.caps.matrix else { continue };
             let brush = lighting
                 .get(&d.id.serial)
                 .map_or(lv::ACCENT, |ui| ui.setting.colour);
             map.entry(d.id.serial.clone())
-                .or_insert_with(|| Editor::load(&d.id.serial, brush));
+                .or_insert_with(|| Editor::load(&d.id.serial, brush, dims));
         }
     }
 
@@ -100,66 +125,119 @@ impl App {
         }
     }
 
-    /// Show the whole painting on the selected keyboard: entering the Key
-    /// editor, or picking the Lighting tab's Custom chip. An empty painting
-    /// pushes an all-off frame.
+    /// Show the whole painting on the selected keyboard: picking the Lighting
+    /// tab's Custom chip. An empty painting pushes an all-off frame.
     pub(super) fn push_painting(&self) {
-        let job = {
-            let s = self.state.borrow();
-            let Some(d) = s.selected() else { return };
-            let Some((rows, cols)) = d.caps.matrix else {
-                return;
-            };
-            let map = self.editors.borrow();
-            let Some(ed) = map.get(&d.id.serial) else {
-                return;
-            };
-            (d.id.serial.clone(), key_rows(&ed.painting, rows, cols))
+        let Some(serial) = self.state.borrow().selected.clone() else {
+            return;
         };
-        self.send_rows(job.0, job.1, None);
+        match self.editors.borrow_mut().get_mut(&serial) {
+            Some(ed) => {
+                let rows = ed.all_rows();
+                ed.queue.mark(rows);
+            }
+            None => return,
+        }
+        self.flush(serial);
     }
 
     /// Change the selected keyboard's painting with `edit`, which returns the
-    /// rows to push (`None`: nothing changed). Then save it and push the rows.
-    fn paint(&self, edit: impl FnOnce(&mut Painting, [u8; 3], (u8, u8)) -> Option<Vec<Vec<u8>>>) {
-        let (serial, rows, save) = {
-            let s = self.state.borrow();
-            let Some(d) = s.selected() else { return };
-            let Some(dims) = d.caps.matrix else { return };
+    /// matrix rows it changed (`None`: nothing changed). Then save it and
+    /// queue the rows, or every row when the keyboard isn't showing the
+    /// painting yet: opening the Key editor leaves the running effect alone
+    /// until the first edit.
+    fn paint(&self, edit: impl FnOnce(&mut Editor) -> Option<Vec<u8>>) {
+        let serial = {
+            let Some(serial) = self.state.borrow().selected.clone() else {
+                return;
+            };
             let mut map = self.editors.borrow_mut();
-            let Some(ed) = map.get_mut(&d.id.serial) else {
+            let Some(ed) = map.get_mut(&serial) else {
                 return;
             };
-            let Some(rows) = edit(&mut ed.painting, ed.brush, dims) else {
+            let Some(rows) = edit(ed) else {
                 return;
             };
-            let save = ed.save().err().map(|e| editor::save_error(&e));
-            (d.id.serial.clone(), rows, save)
+            let showing = self
+                .lighting
+                .borrow()
+                .get(&serial)
+                .is_some_and(|ui| ui.setting.kind == EffectKind::Custom);
+            if showing {
+                ed.queue.mark(rows);
+            } else {
+                let rows = ed.all_rows();
+                ed.queue.mark(rows);
+            }
+            ed.save_error = ed.save().err().map(|e| editor::save_error(&e));
+            if let Some(e) = &ed.save_error
+                && let Some(w) = self.window.upgrade()
+            {
+                w.set_card_error(e.into());
+            }
+            serial
         };
         self.refresh_keys();
-        self.send_rows(serial, rows, save);
+        self.flush(serial);
     }
 
-    /// Push `rows` then `setCustom`; on success the device's effect becomes
-    /// Custom. The card error shows the push and save failures, if any.
-    fn send_rows(&self, serial: String, rows: Vec<Vec<u8>>, save: Option<String>) {
-        if let Some(e) = &save
-            && let Some(w) = self.window.upgrade()
-        {
-            w.set_card_error(e.into());
-        }
+    /// Start `serial`'s push loop unless it runs already (it then picks up
+    /// the newly queued rows). The loop sends the queued rows as the painting
+    /// has them now, then `setCustom`, until the queue is empty; on success
+    /// the device's effect becomes Custom. A failure keeps the rows queued for
+    /// the next push. The card error shows the push and save failures, if any.
+    fn flush(&self, serial: String) {
         let Some(daemon) = self.daemon.borrow().clone() else {
             return;
         };
+        let start = self
+            .editors
+            .borrow_mut()
+            .get_mut(&serial)
+            .is_some_and(|ed| ed.queue.start());
+        if !start {
+            return;
+        }
         let app = self.clone();
         let _ = slint::spawn_local(async move {
-            let push = daemon.push_rows(&serial, &rows).await;
-            if push.is_ok()
-                && let Some(ui) = app.lighting.borrow_mut().get_mut(&serial)
-            {
-                ui.setting.kind = EffectKind::Custom;
+            let mut push_error = None;
+            loop {
+                let job = {
+                    let mut map = app.editors.borrow_mut();
+                    let Some(ed) = map.get_mut(&serial) else {
+                        break;
+                    };
+                    let Some(rows) = ed.queue.take() else {
+                        break;
+                    };
+                    let payloads: Vec<Vec<u8>> = rows
+                        .iter()
+                        .map(|&r| key_row(&ed.painting, r, ed.dims.1))
+                        .collect();
+                    (rows, payloads)
+                };
+                match daemon.push_rows(&serial, &job.1).await {
+                    Ok(()) => {
+                        push_error = None;
+                        if let Some(ui) = app.lighting.borrow_mut().get_mut(&serial) {
+                            ui.setting.kind = EffectKind::Custom;
+                        }
+                    }
+                    Err(e) => {
+                        push_error = Some(lv::apply_error(&e));
+                        if let Some(ed) = app.editors.borrow_mut().get_mut(&serial) {
+                            ed.queue.failed(job.0);
+                        }
+                        break;
+                    }
+                }
             }
-            let error = editor::paint_error(push.err().map(|e| lv::apply_error(&e)), save);
+            let save = app
+                .editors
+                .borrow()
+                .get(&serial)
+                .and_then(|ed| ed.save_error.clone());
+            let error = editor::paint_error(push_error, save);
             let selected = app.state.borrow().selected.as_deref() == Some(serial.as_str());
             if selected && let Some(w) = app.window.upgrade() {
                 w.set_card_error(error.into());

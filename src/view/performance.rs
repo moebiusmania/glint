@@ -1,5 +1,6 @@
-//! Performance tab derivations: DPI slider scale and snapping.
+//! Performance tab derivations: DPI slider scale and snapping, poll rates.
 
+use super::Slot;
 use crate::daemon::DeviceState;
 
 pub const DPI_MIN: u16 = 100;
@@ -41,50 +42,49 @@ pub fn snap_dpi(value: f32, max: u16) -> u16 {
     (v as u16).clamp(DPI_MIN, max)
 }
 
-/// The poll rate to offer: only the supported ones.
-pub fn is_poll_rate(hz: i32) -> bool {
-    POLL_RATES.iter().any(|&r| i32::from(r) == hz)
+/// The poll rates to offer: the standard ones, plus the device's current rate
+/// when it is another (e.g. 4000 Hz on a HyperPolling mouse), so it shows selected.
+pub fn poll_options(current: Option<u16>) -> Vec<u16> {
+    let mut rates = POLL_RATES.to_vec();
+    if let Some(hz) = current
+        && !rates.contains(&hz)
+    {
+        rates.push(hz);
+        rates.sort_unstable();
+    }
+    rates
 }
 
 /// A change to a device's performance settings, or the value it replaced.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum PerfChange {
-    Dpi(u16),
+    /// X and Y.
+    Dpi(u16, u16),
     Poll(u16),
 }
 
 impl PerfChange {
+    pub fn slot(self) -> Slot {
+        match self {
+            PerfChange::Dpi(..) => Slot::Dpi,
+            PerfChange::Poll(_) => Slot::Poll,
+        }
+    }
+
     /// Write the value into `state` and return the one it replaced.
     pub fn apply(self, state: &mut DeviceState) -> PerfChange {
         match self {
-            PerfChange::Dpi(v) => {
-                let old = state.dpi.map_or(v, |(x, _, _)| x);
-                if let Some((x, y, _)) = state.dpi.as_mut() {
-                    (*x, *y) = (v, v);
+            PerfChange::Dpi(x, y) => {
+                let old = state
+                    .dpi
+                    .map_or(self, |(ox, oy, _)| PerfChange::Dpi(ox, oy));
+                if let Some((ox, oy, _)) = state.dpi.as_mut() {
+                    (*ox, *oy) = (x, y);
                 }
-                PerfChange::Dpi(old)
+                old
             }
             PerfChange::Poll(v) => PerfChange::Poll(state.poll_rate.replace(v).unwrap_or(v)),
         }
-    }
-
-    /// The setting `self` changes, as `state` holds it now.
-    fn current(self, state: &DeviceState) -> Option<PerfChange> {
-        match self {
-            PerfChange::Dpi(_) => state.dpi.map(|(x, _, _)| PerfChange::Dpi(x)),
-            PerfChange::Poll(_) => state.poll_rate.map(PerfChange::Poll),
-        }
-    }
-
-    /// After `self`, which replaced `prev`, failed: put `prev` back, unless a
-    /// newer change of the same setting has replaced `self` since (that
-    /// change owns the state). Returns whether it reverted.
-    pub fn revert_if_current(self, prev: PerfChange, state: &mut DeviceState) -> bool {
-        if self.current(state) != Some(self) {
-            return false;
-        }
-        prev.apply(state);
-        true
     }
 }
 
@@ -133,51 +133,41 @@ mod tests {
     #[test]
     fn apply_returns_replaced_value() {
         let mut s = state(Some((800, 800, 20000)), Some(500));
-        assert_eq!(PerfChange::Dpi(1600).apply(&mut s), PerfChange::Dpi(800));
+        assert_eq!(
+            PerfChange::Dpi(1600, 1600).apply(&mut s),
+            PerfChange::Dpi(800, 800)
+        );
         assert_eq!(s.dpi, Some((1600, 1600, 20000)));
         assert_eq!(PerfChange::Poll(1000).apply(&mut s), PerfChange::Poll(500));
         assert_eq!(s.poll_rate, Some(1000));
     }
 
     #[test]
-    fn revert_when_still_current() {
-        let mut s = state(Some((800, 800, 20000)), Some(500));
-        let next = PerfChange::Dpi(1600);
-        let prev = next.apply(&mut s);
-        assert!(next.revert_if_current(prev, &mut s));
-        assert_eq!(s.dpi, Some((800, 800, 20000)));
-    }
-
-    #[test]
-    fn revert_skipped_after_newer_change() {
-        // 800 -> 1600 (fails later), then 1600 -> 3200 lands first: the
-        // failure must not put back the stale 800.
-        let mut s = state(Some((800, 800, 20000)), Some(500));
-        let first = PerfChange::Dpi(1600);
-        let prev = first.apply(&mut s);
-        PerfChange::Dpi(3200).apply(&mut s);
-        assert!(!first.revert_if_current(prev, &mut s));
-        assert_eq!(s.dpi, Some((3200, 3200, 20000)));
-        // A change of the other setting doesn't make a DPI change stale.
-        let poll = PerfChange::Poll(1000);
-        let prev = poll.apply(&mut s);
-        PerfChange::Dpi(400).apply(&mut s);
-        assert!(poll.revert_if_current(prev, &mut s));
-        assert_eq!((s.poll_rate, s.dpi), (Some(500), Some((400, 400, 20000))));
+    fn revert_restores_asymmetric_dpi() {
+        let mut s = state(Some((800, 400, 20000)), None);
+        let prev = PerfChange::Dpi(1600, 1600).apply(&mut s);
+        prev.apply(&mut s);
+        assert_eq!(s.dpi, Some((800, 400, 20000)));
     }
 
     #[test]
     fn unknown_setting_is_left_alone() {
         let mut s = state(None, None);
-        let next = PerfChange::Dpi(1600);
-        let prev = next.apply(&mut s);
+        PerfChange::Dpi(1600, 1600).apply(&mut s);
         assert_eq!(s.dpi, None);
-        assert!(!next.revert_if_current(prev, &mut s));
     }
 
     #[test]
-    fn poll_rates() {
-        assert!(is_poll_rate(500));
-        assert!(!is_poll_rate(250));
+    fn slots() {
+        assert_eq!(PerfChange::Dpi(1, 1).slot(), Slot::Dpi);
+        assert_eq!(PerfChange::Poll(1).slot(), Slot::Poll);
+    }
+
+    #[test]
+    fn poll_options_include_current() {
+        assert_eq!(poll_options(Some(500)), [125, 500, 1000]);
+        assert_eq!(poll_options(None), [125, 500, 1000]);
+        assert_eq!(poll_options(Some(4000)), [125, 500, 1000, 4000]);
+        assert_eq!(poll_options(Some(250)), [125, 250, 500, 1000]);
     }
 }

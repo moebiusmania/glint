@@ -89,6 +89,7 @@ export component PerformanceTab inherits VerticalLayout {
     in property <bool> has-dpi;
     in property <[string]> dpi-scale;
     in property <int> poll-rate;
+    in property <[int]> poll-rates;
     in property <bool> has-poll;
     in property <string> card-error;
     callback dpi-released(int);
@@ -110,7 +111,7 @@ export component PerformanceTab inherits VerticalLayout {
             CardTitle { text: "Polling rate"; }
             HorizontalLayout {
                 spacing: 6px;
-                for hz[i] in [125, 500, 1000]: PollButton {
+                for hz in root.poll-rates: PollButton {
                     text: hz + " Hz";
                     selected: root.poll-rate == hz;
                     clicked => { root.pick-poll(hz); }

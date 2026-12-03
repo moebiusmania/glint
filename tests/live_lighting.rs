@@ -6,14 +6,14 @@
 //! original setting, even on failure. Run with `just live`.
 use glint::daemon::{Daemon, DeviceInfo};
 use glint::model::effect::{EffectKind, EffectSetting, Speed, Variant, WaveDir};
-use glint::model::paint::Painting;
+use glint::model::paint::{Painting, key_row, key_rows};
 use glint::view::editor;
 use glint::view::lighting::LightingUi;
 use std::sync::{Mutex, MutexGuard};
 use zbus::block_on;
 
-const KEYBOARD: &str = "PM2502F89300202";
-const MOUSE: &str = "PM2003H14433498";
+mod common;
+
 const GREEN: [u8; 3] = [68, 214, 44];
 
 /// Tests share the keyboard and the daemon-wide sync flag, so they run one at a time.
@@ -117,7 +117,6 @@ async fn apply(d: &Daemon, dev: &DeviceInfo, ui: &LightingUi) {
 async fn effects(d: &Daemon, dev: &DeviceInfo) -> Vec<Option<(EffectKind, Variant)>> {
     d.read_state(&dev.id.serial, &dev.caps)
         .await
-        .unwrap()
         .zones
         .iter()
         .map(|z| z.effect)
@@ -127,7 +126,8 @@ async fn effects(d: &Daemon, dev: &DeviceInfo) -> Vec<Option<(EffectKind, Varian
 #[test]
 #[ignore]
 fn keyboard_effects_apply() {
-    let (d, dev, _restore) = connect(KEYBOARD);
+    let kb = common::keyboard();
+    let (d, dev, _restore) = connect(&kb);
     block_on(async {
         let mut ui = LightingUi::seed(&dev);
         use EffectKind::*;
@@ -160,12 +160,7 @@ fn keyboard_effects_apply() {
                 "{kind:?} {variant:?}"
             );
             // Speed and wave direction read back, so the cards seed from them.
-            let z = d
-                .read_state(KEYBOARD, &dev.caps)
-                .await
-                .unwrap()
-                .zones
-                .remove(0);
+            let z = d.read_state(&kb, &dev.caps).await.zones.remove(0);
             if kind == Wave {
                 assert_eq!(z.wave, Some(wave), "wave direction");
             }
@@ -174,8 +169,8 @@ fn keyboard_effects_apply() {
             }
         }
         let main = &dev.caps.zones[0];
-        d.set_brightness(KEYBOARD, main, 40.0).await.unwrap();
-        let b = d.read_state(KEYBOARD, &dev.caps).await.unwrap().zones[0]
+        d.set_brightness(&kb, main, 40.0).await.unwrap();
+        let b = d.read_state(&kb, &dev.caps).await.zones[0]
             .brightness
             .unwrap();
         assert!((b - 40.0).abs() < 1.0, "brightness {b}");
@@ -185,7 +180,7 @@ fn keyboard_effects_apply() {
 #[test]
 #[ignore]
 fn mouse_selected_zones_only() {
-    let (d, dev, _restore) = connect(MOUSE);
+    let (d, dev, _restore) = connect(&common::mouse());
     block_on(async {
         let mut ui = LightingUi::seed(&dev);
         ui.setting = setting(EffectKind::Static, Variant::Single);
@@ -223,20 +218,23 @@ fn mouse_selected_zones_only() {
 #[test]
 #[ignore]
 fn keyboard_painting_pushes() {
-    let (d, dev, _restore) = connect(KEYBOARD);
+    let kb = common::keyboard();
+    let (d, dev, _restore) = connect(&kb);
     let dims = dev.caps.matrix.expect("keyboard has a matrix");
     block_on(async {
         let before = effects(&d, &dev).await;
         let mut p = Painting::default();
         // Esc, then Enter, as the editor's key clicks would send them.
         for (row, col) in [(0, 1), (2, 14)] {
-            let payload = editor::click(&mut p, row, col, [255, 0, 255], dims).unwrap();
-            d.push_rows(KEYBOARD, &[payload]).await.unwrap();
+            let r = editor::click(&mut p, row, col, [255, 0, 255], dims).unwrap();
+            d.push_rows(&kb, &[key_row(&p, r, dims.1)]).await.unwrap();
         }
-        d.push_rows(KEYBOARD, &editor::fill(&mut p, [0, 0, 255], dims))
+        p.fill(dims.0, dims.1, [0, 0, 255]);
+        d.push_rows(&kb, &key_rows(&p, dims.0, dims.1))
             .await
             .unwrap();
-        d.push_rows(KEYBOARD, &editor::clear(&mut p, dims))
+        p.clear();
+        d.push_rows(&kb, &key_rows(&p, dims.0, dims.1))
             .await
             .unwrap();
         assert_eq!(
@@ -244,5 +242,19 @@ fn keyboard_painting_pushes() {
             before,
             "daemon reports the last named effect after setCustom"
         );
+    });
+}
+
+#[test]
+#[ignore]
+fn effect_sync_round_trips() {
+    block_on(async {
+        let d = Daemon::connect().await.unwrap();
+        let was = d.sync_effects().await.unwrap();
+        d.set_sync_effects(!was).await.unwrap();
+        let flipped = d.sync_effects().await.unwrap();
+        d.set_sync_effects(was).await.unwrap();
+        assert_eq!(flipped, !was);
+        assert_eq!(d.sync_effects().await.unwrap(), was);
     });
 }

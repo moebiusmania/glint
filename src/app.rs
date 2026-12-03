@@ -4,17 +4,21 @@ mod editor;
 mod lighting;
 mod optimistic;
 mod performance;
+mod settings;
 
 use crate::{AppWindow, DeviceItem, InfoRow, TabId, TabItem};
-use futures_util::StreamExt;
-use glint::daemon::{Daemon, DaemonEvent, DeviceInfo};
+use futures_util::future::{join, join_all};
+use futures_util::{FutureExt, StreamExt};
+use glint::daemon::{Daemon, DaemonEvent, DeviceInfo, DeviceKind};
+use glint::model::settings::{Settings, settings_path};
+use glint::model::store::load_toml;
 use glint::view::lighting::LightingUi;
-use glint::view::{self, AppState, DaemonStatus, Tab};
+use glint::view::{self, AppState, DaemonStatus, Stamps, Tab};
 use performance::push_performance;
 use slint::winit_030::WinitWindowAccessor;
 use slint::winit_030::winit::window::{ResizeDirection, Window as WinitWindow};
-use slint::{ComponentHandle, ModelRc, SharedString, VecModel, Weak};
-use std::cell::RefCell;
+use slint::{ComponentHandle, Model, ModelRc, SharedString, VecModel, Weak};
+use std::cell::{Cell, RefCell};
 use std::collections::HashMap;
 use std::rc::Rc;
 
@@ -25,8 +29,17 @@ struct App {
     daemon: Rc<RefCell<Option<Daemon>>>,
     /// Lighting tab state per device serial.
     lighting: Rc<RefCell<HashMap<String, LightingUi>>>,
-    /// Key editor state (painting, brush) per keyboard serial.
+    /// Key editor state (painting, brush, push queue) per keyboard serial.
     editors: Rc<RefCell<HashMap<String, editor::Editor>>>,
+    /// Orders the changes sent to devices, for rollbacks and stale reloads.
+    stamps: Rc<RefCell<Stamps>>,
+    /// Whether the connect-and-watch loop (`start`) is running.
+    watching: Rc<Cell<bool>>,
+    /// The device whose keycaps the window holds: they're rebuilt only for
+    /// another device, otherwise recoloured in place.
+    keys_for: Rc<RefCell<Option<String>>>,
+    /// App-wide settings, as saved.
+    settings: Rc<RefCell<Settings>>,
 }
 
 pub fn run(window: AppWindow) -> Result<(), slint::PlatformError> {
@@ -36,12 +49,19 @@ pub fn run(window: AppWindow) -> Result<(), slint::PlatformError> {
         daemon: Rc::default(),
         lighting: Rc::default(),
         editors: Rc::default(),
+        stamps: Rc::default(),
+        watching: Rc::default(),
+        keys_for: Rc::default(),
+        settings: Rc::new(RefCell::new(
+            settings_path().map_or_else(Settings::default, |p| load_toml(&p)),
+        )),
     };
     wire_chrome(&window);
     app.wire_actions(&window);
     app.wire_lighting(&window);
     app.wire_editor(&window);
     app.wire_performance(&window);
+    app.wire_settings(&window);
     app.push();
     let starter = app.clone();
     slint::spawn_local(async move { starter.start().await })
@@ -71,10 +91,11 @@ impl App {
         let app = self.clone();
         w.on_retry_daemon(move || {
             let app = app.clone();
-            // Without a bus connection, start over (connect + watch); else just reload.
-            let connected = app.daemon.borrow().is_some();
+            // Without the watch loop (no bus, or no event subscription), start
+            // it again; while it runs, a reload is all a retry needs.
+            let watching = app.watching.get();
             let _ = slint::spawn_local(async move {
-                if connected {
+                if watching {
                     app.refresh().await
                 } else {
                     app.start().await
@@ -83,18 +104,33 @@ impl App {
         });
     }
 
-    /// Connect, subscribe to daemon events, load devices, then follow events forever.
+    /// Connect (once), subscribe to daemon events, load devices, then follow
+    /// events until the subscription ends. Only one runs at a time.
     async fn start(self) {
-        let daemon = match Daemon::connect().await {
-            Ok(d) => d,
-            Err(e) => {
-                eprintln!("glint: session bus unavailable: {e}");
-                self.state.borrow_mut().daemon_lost();
-                self.push();
-                return;
-            }
+        if self.watching.replace(true) {
+            return;
+        }
+        self.watch().await;
+        self.watching.set(false);
+    }
+
+    async fn watch(&self) {
+        let connected = self.daemon.borrow().clone();
+        let daemon = match connected {
+            Some(d) => d,
+            None => match Daemon::connect().await {
+                Ok(d) => {
+                    *self.daemon.borrow_mut() = Some(d.clone());
+                    d
+                }
+                Err(e) => {
+                    eprintln!("glint: session bus unavailable: {e}");
+                    self.state.borrow_mut().daemon_lost();
+                    self.push();
+                    return;
+                }
+            },
         };
-        *self.daemon.borrow_mut() = Some(daemon.clone());
         // Subscribe before the first load so no hot-plug between the two is missed.
         let events = daemon.events().await;
         self.refresh().await;
@@ -103,7 +139,13 @@ impl App {
             Err(e) => return eprintln!("glint: cannot watch daemon events: {e}"),
         };
         let mut events = std::pin::pin!(events);
-        while let Some(event) = events.next().await {
+        while let Some(mut event) = events.next().await {
+            // A burst (a device's interfaces appearing one by one, events
+            // queued during the last reload) needs one reload, for the last
+            // event: a reload after the daemon left finds it gone anyway.
+            while let Some(Some(next)) = events.next().now_or_never() {
+                event = next;
+            }
             match event {
                 DaemonEvent::DevicesChanged | DaemonEvent::DaemonBack => self.refresh().await,
                 DaemonEvent::DaemonLost => {
@@ -114,21 +156,27 @@ impl App {
         }
     }
 
-    /// Reload every device from the daemon and push all models to the window.
+    /// Reload every device from the daemon, apply the saved effect sync, and
+    /// push all models to the window.
     async fn refresh(&self) {
         let daemon = self.daemon.borrow().clone();
         let loaded = match &daemon {
-            Some(d) => load_all(d).await,
-            None => Err(zbus::Error::Failure("not connected".into())),
+            Some(d) => load_all(d).await.ok(),
+            None => None,
         };
+        if loaded.is_some()
+            && let Some(d) = &daemon
+        {
+            self.apply_sync(d).await;
+        }
         {
             let mut s = self.state.borrow_mut();
             match loaded {
-                Ok((version, devices)) => {
+                Some((version, devices)) => {
                     s.status = DaemonStatus::Running { version };
                     s.set_devices(devices);
                 }
-                Err(_) => s.daemon_lost(),
+                None => s.daemon_lost(),
             }
         }
         self.push();
@@ -158,12 +206,16 @@ impl App {
         w.set_daemon_detail(detail.into());
         w.set_daemon_running(matches!(s.status, DaemonStatus::Running { .. }));
         let selected = s.selected.as_deref();
-        w.set_devices(model(s.devices.iter().map(|d| device_item(d, selected))));
+        update_model(
+            w.get_devices(),
+            s.devices.iter().map(|d| device_item(d, selected)).collect(),
+            |m| w.set_devices(m),
+        );
         let version = match &s.status {
             DaemonStatus::Running { version } => version.as_str(),
             _ => "",
         };
-        match s.selected() {
+        let (tabs, info) = match s.selected() {
             Some(d) => {
                 let tabs = view::tabs(&d.caps);
                 if !tabs.iter().any(|t| tab_id(*t) == w.get_tab())
@@ -173,35 +225,47 @@ impl App {
                 }
                 w.set_device_name(d.id.name.clone().into());
                 w.set_device_type(view::type_line(d).into());
-                w.set_tabs(model(tabs.into_iter().map(tab_item)));
-                w.set_info(model(view::info_rows(d, version).into_iter().map(
-                    |(key, value)| InfoRow {
-                        key: key.into(),
-                        value: value.into(),
-                    },
-                )));
                 self.push_lighting(&w, d);
                 push_performance(&w, d);
+                (tabs, view::info_rows(d, version))
             }
             None => {
                 w.set_device_name(SharedString::new());
                 w.set_device_type(SharedString::new());
-                w.set_tabs(model(std::iter::empty()));
-                w.set_info(model(std::iter::empty()));
+                (Vec::new(), Vec::new())
             }
-        }
+        };
+        update_model(
+            w.get_tabs(),
+            tabs.into_iter().map(tab_item).collect(),
+            |m| w.set_tabs(m),
+        );
+        update_model(
+            w.get_info(),
+            info.into_iter()
+                .map(|(key, value)| InfoRow {
+                    key: key.into(),
+                    value: value.into(),
+                })
+                .collect(),
+            |m| w.set_info(m),
+        );
     }
 }
 
+/// Load every device; one that fails is skipped. The loads run together.
 async fn load_all(d: &Daemon) -> zbus::Result<(String, Vec<DeviceInfo>)> {
-    let version = d.version().await?;
-    let mut devices = Vec::new();
-    for serial in d.serials().await? {
-        match d.load(&serial).await {
-            Ok(info) => devices.push(info),
-            Err(e) => eprintln!("glint: skipping device {serial}: {e}"),
-        }
-    }
+    let (version, serials) = join(d.version(), d.serials()).await;
+    let (version, serials) = (version?, serials?);
+    let loaded = join_all(serials.iter().map(|s| d.load(s))).await;
+    let devices = serials
+        .iter()
+        .zip(loaded)
+        .filter_map(|(serial, info)| {
+            info.inspect_err(|e| eprintln!("glint: skipping device {serial}: {e}"))
+                .ok()
+        })
+        .collect();
     Ok((version, devices))
 }
 
@@ -209,12 +273,30 @@ fn model<T: Clone + 'static>(items: impl Iterator<Item = T>) -> ModelRc<T> {
     ModelRc::new(VecModel::from(items.collect::<Vec<T>>()))
 }
 
+/// Show `items` in the window's model `current`. With the same length, only
+/// the rows that differ are updated in place, so the repeater keeps its items
+/// (and their focus and animations); otherwise `replace` gets a new model.
+fn update_model<T: Clone + PartialEq + 'static>(
+    current: ModelRc<T>,
+    items: Vec<T>,
+    replace: impl FnOnce(ModelRc<T>),
+) {
+    if current.row_count() != items.len() {
+        return replace(model(items.into_iter()));
+    }
+    for (i, item) in items.into_iter().enumerate() {
+        if current.row_data(i).as_ref() != Some(&item) {
+            current.set_row_data(i, item);
+        }
+    }
+}
+
 fn device_item(d: &DeviceInfo, selected: Option<&str>) -> DeviceItem {
     DeviceItem {
         serial: d.id.serial.clone().into(),
         name: d.id.name.clone().into(),
         meta: view::rail_meta(d).into(),
-        is_keyboard: d.id.kind == "keyboard",
+        is_keyboard: d.id.kind == DeviceKind::Keyboard,
         selected: selected == Some(d.id.serial.as_str()),
     }
 }
@@ -294,5 +376,17 @@ mod tests {
             .collect();
         assert_eq!(labels, ["Lighting", "Key editor", "Performance", "Device"]);
         assert_eq!(tab_item(Tab::KeyEditor).id, TabId::KeyEditor);
+    }
+
+    #[test]
+    fn update_model_edits_in_place_or_replaces() {
+        let current = model([1, 2, 3].into_iter());
+        let mut replaced = None;
+        update_model(current.clone(), vec![1, 5, 3], |m| replaced = Some(m));
+        assert!(replaced.is_none(), "same length: edited in place");
+        assert_eq!(current.iter().collect::<Vec<_>>(), [1, 5, 3]);
+        update_model(current.clone(), vec![7], |m| replaced = Some(m));
+        let m = replaced.expect("length changed: a new model");
+        assert_eq!(m.iter().collect::<Vec<_>>(), [7]);
     }
 }

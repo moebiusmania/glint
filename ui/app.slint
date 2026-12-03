@@ -184,6 +184,9 @@ export component AppWindow inherits Window {
     in property <string> daemon-title;
     in property <string> daemon-detail;
     in property <bool> daemon-running;
+    // The daemon's effect sync, shown in the rail's daemon card.
+    in property <bool> sync-effects;
+    callback set-sync-effects(bool);
     in property <string> device-name;
     in property <string> device-type;
     in property <[TabItem]> tabs;
@@ -223,7 +226,6 @@ export component AppWindow inherits Window {
     // Key editor tab.
     in property <color> brush;
     in property <string> brush-hex;
-    callback editor-opened(); // the Key editor tab became current
     callback key-clicked(int /*row*/, int /*col*/);
     callback fill-all();
     callback clear-all();
@@ -236,6 +238,7 @@ export component AppWindow inherits Window {
     in property <bool> has-dpi;
     in property <[string]> dpi-scale;
     in property <int> poll-rate;
+    in property <[int]> poll-rates;
     in property <bool> has-poll;
     callback dpi-released(int);
     callback pick-poll(int);
@@ -262,9 +265,6 @@ export component AppWindow inherits Window {
     changed tab => {
         // An error belongs to the tab that caused it.
         root.card-error = "";
-        if (root.tab == TabId.key-editor) {
-            root.editor-opened();
-        }
     }
 
     Rectangle {
@@ -287,8 +287,10 @@ export component AppWindow inherits Window {
                     daemon-title: root.daemon-title;
                     daemon-detail: root.daemon-detail;
                     daemon-running: root.daemon-running;
+                    sync-effects: root.sync-effects;
                     select-device(serial) => { root.select-device(serial); }
                     retry-daemon => { root.retry-daemon(); }
+                    set-sync-effects(on) => { root.set-sync-effects(on); }
                 }
                 MainArea {
                     has-device: root.devices.length > 0;
@@ -307,6 +309,7 @@ export component AppWindow inherits Window {
                         has-dpi: root.has-dpi;
                         dpi-scale: root.dpi-scale;
                         poll-rate: root.poll-rate;
+                        poll-rates: root.poll-rates;
                         has-poll: root.has-poll;
                         card-error: root.card-error;
                         dpi-released(v) => { root.dpi-released(v); }

@@ -1,7 +1,7 @@
+use super::store;
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
-use std::io;
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 
 #[derive(Default, Serialize, Deserialize, Clone, PartialEq, Debug)]
 pub struct Painting {
@@ -54,45 +54,23 @@ pub fn key_rows(p: &Painting, rows: u8, cols: u8) -> Vec<Vec<u8>> {
     (0..rows).map(|r| key_row(p, r, cols)).collect()
 }
 
+/// Where the painting of keyboard `serial` is saved. `None` without a config
+/// directory, or when the serial isn't a plain name (letters, digits, `_`):
+/// it comes from the daemon and must not steer the path elsewhere.
 pub fn painting_path(serial: &str) -> Option<PathBuf> {
-    let dirs = directories::BaseDirs::new()?;
-    Some(
-        dirs.config_dir()
-            .join("glint")
-            .join(format!("{serial}.toml")),
-    )
-}
-
-/// Missing or corrupt file yields an empty painting.
-pub fn load_painting(path: &Path) -> Painting {
-    std::fs::read_to_string(path)
-        .ok()
-        .and_then(|s| toml::from_str(&s).ok())
-        .unwrap_or_default()
-}
-
-pub fn save_painting(path: &Path, p: &Painting) -> io::Result<()> {
-    if let Some(dir) = path.parent() {
-        std::fs::create_dir_all(dir)?;
+    let plain = !serial.is_empty()
+        && serial
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || b == b'_');
+    if !plain {
+        return None;
     }
-    let text = toml::to_string(p).map_err(|e| io::Error::new(io::ErrorKind::InvalidData, e))?;
-    let mut tmp = path.as_os_str().to_owned();
-    tmp.push(".tmp");
-    let tmp = PathBuf::from(tmp);
-    std::fs::write(&tmp, text)?;
-    std::fs::rename(&tmp, path)
+    Some(store::config_dir()?.join(format!("{serial}.toml")))
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    fn tmp(name: &str) -> PathBuf {
-        let d =
-            std::env::temp_dir().join(format!("glint-paint-test-{}-{}", std::process::id(), name));
-        let _ = std::fs::remove_dir_all(&d);
-        d
-    }
 
     #[test]
     fn toggle_sets_then_clears() {
@@ -144,26 +122,12 @@ mod tests {
         assert!(p.cells.is_empty());
     }
     #[test]
-    fn painting_roundtrip() {
-        let path = tmp("rt").join("sub").join("x.toml");
-        let mut p = Painting::default();
-        p.toggle(1, 2, [3, 4, 5]);
-        p.toggle(0, 14, [255, 0, 1]);
-        save_painting(&path, &p).unwrap();
-        assert_eq!(load_painting(&path), p);
-        assert!(!PathBuf::from(format!("{}.tmp", path.display())).exists());
-        let _ = std::fs::remove_dir_all(tmp("rt"));
-    }
-    #[test]
-    fn painting_load_corrupt_is_empty() {
-        let path = tmp("bad").join("x.toml");
-        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
-        std::fs::write(&path, "not = [toml").unwrap();
-        assert_eq!(load_painting(&path), Painting::default());
-        assert_eq!(
-            load_painting(Path::new("/nonexistent/x.toml")),
-            Painting::default()
-        );
-        let _ = std::fs::remove_dir_all(tmp("bad"));
+    fn painting_path_refuses_odd_serials() {
+        for bad in ["", "../x", "a/b", "/etc/x", "x.y", "PM 1"] {
+            assert_eq!(painting_path(bad), None, "{bad:?}");
+        }
+        if let Some(p) = painting_path("PM2502F_1") {
+            assert!(p.ends_with("glint/PM2502F_1.toml"));
+        }
     }
 }

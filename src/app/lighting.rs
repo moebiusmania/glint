@@ -1,15 +1,15 @@
 //! Lighting tab wiring: per-device `LightingUi`, card callbacks, daemon calls.
 
 use super::optimistic::Pending;
-use super::{App, model};
+use super::{App, model, update_model};
 use crate::{AppWindow, FxItem, FxKind, KeyItem, KeyRow, ZoneItem};
-use glint::daemon::{Daemon, DeviceInfo};
+use glint::daemon::{Daemon, DeviceInfo, DeviceKind};
 use glint::model::caps::Zone;
 use glint::model::effect::{EffectKind, Variant, WaveDir};
 use glint::model::layout::layout_for;
-use glint::view::common_effects;
 use glint::view::editor;
 use glint::view::lighting::{self as lv, LightingUi};
+use glint::view::{Slot, common_effects};
 use slint::{Color, Model, SharedString};
 
 /// What a change sends to the hardware.
@@ -82,7 +82,7 @@ impl App {
 
     /// Push the whole Lighting tab for `d`, key rows and brush included.
     pub(super) fn push_lighting(&self, w: &AppWindow, d: &DeviceInfo) {
-        let is_keyboard = d.id.kind == "keyboard";
+        let is_keyboard = d.id.kind == DeviceKind::Keyboard;
         w.set_is_keyboard(is_keyboard);
         self.push_keys(w, d);
         self.push_brush(w, &d.id.serial);
@@ -92,10 +92,15 @@ impl App {
         }
     }
 
-    /// Push `d`'s keycaps, coloured by its painting.
+    /// Push `d`'s keycaps, coloured by its painting. Keycaps already built
+    /// for `d` are only recoloured, so they (and keyboard focus) stay.
     fn push_keys(&self, w: &AppWindow, d: &DeviceInfo) {
+        if self.keys_for.borrow().as_deref() == Some(d.id.serial.as_str()) {
+            return self.refresh_keys();
+        }
+        *self.keys_for.borrow_mut() = Some(d.id.serial.clone());
         let rows = match d.caps.matrix {
-            Some(dims) if d.id.kind == "keyboard" => {
+            Some(dims) if d.id.kind == DeviceKind::Keyboard => {
                 let locale = d.id.layout.as_deref().unwrap_or("en_US");
                 layout_for(d.id.vid_pid, locale, dims).rows
             }
@@ -174,15 +179,17 @@ impl App {
         let Some(daemon) = self.daemon.borrow().clone() else {
             return;
         };
+        let mark = self.stamps.borrow().mark();
         let app = self.clone();
         let _ = slint::spawn_local(async move {
-            let Ok(fresh) = daemon.read_state(&serial, &caps).await else {
-                return;
-            };
+            let fresh = daemon.read_state(&serial, &caps).await;
             {
                 let mut s = app.state.borrow_mut();
-                // Ignore a stale result: the selection moved on while we read.
-                if s.selected.as_deref() != Some(serial.as_str()) {
+                // Ignore a stale result: the selection moved on while we read,
+                // or a change made since would be overwritten by older values.
+                if s.selected.as_deref() != Some(serial.as_str())
+                    || app.stamps.borrow().changed_since(&serial, mark)
+                {
                     return;
                 }
                 let Some(d) = s.devices.iter_mut().find(|d| d.id.serial == serial) else {
@@ -229,17 +236,19 @@ impl App {
                     (d.id.serial.clone(), zones, prev, ui.clone())
                 };
                 let send = {
-                    let (app, serial, prev, next) =
-                        (app.clone(), serial.clone(), prev.clone(), next.clone());
-                    async move {
+                    let (app, serial, prev) = (app.clone(), serial.clone(), prev.clone());
+                    move |stamp| async move {
                         let mut sent = Vec::new();
                         let result =
                             send_to(&daemon, &serial, &zones, &next, target, &mut sent).await;
-                        let current = lv::rolls_back(app.lighting.borrow().get(&serial), &next);
-                        if result.is_err() && current {
+                        let latest = app
+                            .stamps
+                            .borrow()
+                            .is_latest(&serial, Slot::Lighting, stamp);
+                        if result.is_err() && latest {
                             // Best effort: put back the zones that took the new setting, so
                             // the hardware matches the reverted cards. Skipped when a newer
-                            // change replaced `next`: rolling back would overwrite it.
+                            // change followed: rolling back would overwrite it.
                             let undo: Vec<Zone> =
                                 sent.into_iter().map(|i| zones[i].clone()).collect();
                             let _ =
@@ -251,14 +260,14 @@ impl App {
                 };
                 Some(Pending {
                     serial,
+                    slot: Slot::Lighting,
                     prev,
-                    next,
                     send,
                 })
             },
-            |app, serial, prev, next| {
+            |app, serial, prev| {
                 if let Some(ui) = app.lighting.borrow_mut().get_mut(serial) {
-                    ui.revert_if_current(prev, next);
+                    ui.restore(prev);
                 }
             },
             |app, _| app.refresh_cards(),
@@ -297,17 +306,31 @@ async fn send_to(
 fn push_cards(w: &AppWindow, d: &DeviceInfo, ui: &LightingUi) {
     let s = &ui.setting;
     let zones = ui.zones(&d.caps);
-    w.set_effects(model(common_effects(&zones).into_iter().map(|k| FxItem {
-        kind: fx_kind(k),
-        label: effect_label(k).into(),
-    })));
-    w.set_zones(model(d.caps.zones.iter().enumerate().map(|(i, z)| {
-        ZoneItem {
-            id: z.id.clone().into(),
-            label: z.label.clone().into(),
-            selected: ui.selected_zones.contains(&i),
-        }
-    })));
+    update_model(
+        w.get_effects(),
+        common_effects(&zones)
+            .into_iter()
+            .map(|k| FxItem {
+                kind: fx_kind(k),
+                label: effect_label(k).into(),
+            })
+            .collect(),
+        |m| w.set_effects(m),
+    );
+    update_model(
+        w.get_zones(),
+        d.caps
+            .zones
+            .iter()
+            .enumerate()
+            .map(|(i, z)| ZoneItem {
+                id: z.id.clone().into(),
+                label: z.label.clone().into(),
+                selected: ui.selected_zones.contains(&i),
+            })
+            .collect(),
+        |m| w.set_zones(m),
+    );
     w.set_effect(fx_kind(s.kind));
     w.set_random(lv::shows_random(s));
     w.set_speed(lv::speed_index(s.speed));

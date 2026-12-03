@@ -70,15 +70,11 @@ impl LightingUi {
             .collect()
     }
 
-    /// After a failed change from `prev` to `next`: put `prev` back, unless a
-    /// newer change has replaced `next` since (that change owns the state).
-    /// Returns whether it reverted.
-    pub fn revert_if_current(&mut self, prev: &LightingUi, next: &LightingUi) -> bool {
-        if self != next {
-            return false;
-        }
-        *self = prev.clone();
-        true
+    /// After a failed change: put back what it replaced (setting and
+    /// brightness). The zone selection is the user's, not the change's, so it stays.
+    pub fn restore(&mut self, prev: &LightingUi) {
+        self.setting = prev.setting;
+        self.brightness = prev.brightness;
     }
 
     /// Toggle a zone's selection; deselecting the last selected zone is ignored.
@@ -92,13 +88,6 @@ impl LightingUi {
             self.selected_zones.sort_unstable();
         }
     }
-}
-
-/// After a multi-zone change to `next` failed part-way: whether to put the
-/// zones that took it back to the previous setting. Only while `next` is still
-/// the device's state (`current`); otherwise a newer change owns the hardware.
-pub fn rolls_back(current: Option<&LightingUi>, next: &LightingUi) -> bool {
-    current == Some(next)
 }
 
 /// Single / Random sub-choice.
@@ -182,7 +171,7 @@ pub fn hex(c: [u8; 3]) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::daemon::{DeviceState, Identity, ZoneState};
+    use crate::daemon::{DeviceKind, DeviceState, Identity, ZoneState};
     use crate::model::caps::capabilities;
     use crate::model::effect::Args;
     use EffectKind::*;
@@ -193,7 +182,7 @@ mod tests {
             id: Identity {
                 serial: "S".into(),
                 name: "n".into(),
-                kind: "k".into(),
+                kind: DeviceKind::Other("k".into()),
                 firmware: String::new(),
                 driver: String::new(),
                 vid_pid: (0, 0),
@@ -322,37 +311,15 @@ mod tests {
     }
 
     #[test]
-    fn revert_when_still_current() {
-        let prev = LightingUi::seed(&kb(zs(None, None)));
-        let mut next = prev.clone();
-        next.setting.kind = Spectrum;
-        let mut ui = next.clone();
-        assert!(ui.revert_if_current(&prev, &next));
-        assert_eq!(ui, prev);
-    }
-
-    #[test]
-    fn revert_skipped_after_newer_change() {
-        let prev = LightingUi::seed(&kb(zs(None, None)));
-        let mut next = prev.clone();
-        next.setting.kind = Spectrum;
-        let mut ui = next.clone();
-        ui.setting.kind = Off; // a newer change landed before the failure came back
-        let newer = ui.clone();
-        assert!(!ui.revert_if_current(&prev, &next));
-        assert_eq!(ui, newer);
-    }
-
-    #[test]
-    fn hardware_rollback_only_while_current() {
-        let prev = LightingUi::seed(&kb(zs(None, None)));
-        let mut next = prev.clone();
-        next.setting.kind = Spectrum;
-        assert!(rolls_back(Some(&next), &next));
-        let mut newer = next.clone();
-        newer.setting.kind = Off; // a newer change owns the hardware now
-        assert!(!rolls_back(Some(&newer), &next));
-        assert!(!rolls_back(None, &next), "device gone");
+    fn restore_puts_back_the_change_but_keeps_zones() {
+        let prev = LightingUi::seed(&mouse(zs(None, None)));
+        let mut ui = prev.clone();
+        ui.setting.kind = Spectrum;
+        ui.brightness = 10.0;
+        ui.toggle_zone(1); // the user narrowed the zones meanwhile
+        ui.restore(&prev);
+        assert_eq!((ui.setting, ui.brightness), (prev.setting, prev.brightness));
+        assert_eq!(ui.selected_zones, vec![0]);
     }
 
     #[test]

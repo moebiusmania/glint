@@ -4,8 +4,12 @@ Glint is a desktop app for configuring Razer keyboards and mice on Linux. It
 is a client for the [OpenRazer](https://openrazer.github.io/) daemon: it shows
 your devices and sets their lighting effects, colours and brightness, per-key
 colours on keyboards with a key matrix, and DPI and polling rate on mice.
+A switch in the device rail turns the daemon's lighting sync across devices
+on or off.
 
 Built with Rust, [Slint](https://slint.dev/) and [zbus](https://github.com/dbus2/zbus).
+
+![Glint's Lighting tab for a Razer Huntsman Mini: the key layout, effect chips, colour swatches and brightness slider, with the Sync lighting switch in the device rail](docs/screenshot.png)
 
 ## Requirements
 
@@ -36,8 +40,15 @@ just live     # live tests against the daemon (see below)
 ```
 
 `just live` **changes your hardware**: it applies lighting effects, DPI and
-polling rates to a Huntsman Mini and a DeathAdder V2 (their serials are set in
-`tests/live_*.rs`), then restores brightness, DPI, polling rate and the daemon's effect sync.
+polling rates to a Huntsman Mini and a DeathAdder V2, then restores brightness,
+DPI, polling rate and the daemon's effect sync. Name the devices by serial in
+the environment (list them with
+`busctl --user call org.razer /org/razer razer.devices getDevices`):
+
+```sh
+GLINT_LIVE_KEYBOARD=<serial> GLINT_LIVE_MOUSE=<serial> just live
+```
+
 Lighting ends on static green (#44d62c), not on what you had before.
 
 ## Install
@@ -56,7 +67,14 @@ prefix, and refreshes the icon cache when `gtk-update-icon-cache` is available.
 
 Key editor paintings are saved per keyboard in
 `~/.config/glint/<serial>.toml` (`$XDG_CONFIG_HOME/glint/` when set), and
-pushed to the keyboard when you open the Key editor or pick Custom.
+pushed to the keyboard on your first edit in the Key editor or when you pick
+Custom. A file that can't be read as a painting is moved aside to
+`<serial>.toml.bak` (so nothing overwrites it) and the painting starts empty.
+
+The **Sync lighting** switch is saved in `~/.config/glint/app-settings.toml`.
+The daemon forgets the setting when it restarts, so Glint sets it again every
+time it connects. Until you use the switch, Glint leaves the daemon's own
+setting (`sync_effects_enabled` in its config) alone.
 
 ## Known limitations
 
@@ -64,7 +82,9 @@ pushed to the keyboard when you open the Key editor or pick Custom.
   a per-key frame was set: it keeps reporting the last named effect, so after
   restarting Glint (or the daemon) the Lighting tab shows that effect instead
   of Custom. Pick Custom or open the Key editor to push your painting again.
-- **The daemon's effect sync mirrors effects across devices.** With OpenRazer's
-  `syncEffects` on (its default), an effect set on one device is copied to the
-  others, so a change on the keyboard can change the mouse too. Glint re-reads
-  a device when you select it, so its cards show what the hardware has.
+- **Sync lighting is all or nothing.** With it on (OpenRazer's default), the
+  daemon copies a whole effect, with its colour, and brightness changes from
+  one device to the others: you can't share only the colour while each device
+  keeps its own effect. Glint re-reads a device when you select it, so its
+  cards show what the hardware has. The switch is the daemon's, so it also
+  applies to other OpenRazer apps.

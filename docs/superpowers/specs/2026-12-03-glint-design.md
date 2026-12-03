@@ -183,15 +183,16 @@ reverts and shows a short inline error in the card.
 - **Key editor**: clicking a key paints it with the brush colour; clicking a key that
   already has that colour clears it. Buttons: "Fill all" and "Clear".
   Sync with the hardware (decided by the user):
-  - Opening the Key editor tab pushes the **whole** saved painting: every row via
-    `setKeyRow`, then one `setCustom`. Screen and keys then match.
+  - Opening the Key editor tab changes nothing on the keyboard: the running effect
+    stays. The first edit (click, Fill all, Clear) pushes the **whole** painting:
+    every row via `setKeyRow`, then one `setCustom`. Screen and keys then match.
   - After that, each click sends only the affected row, then `setCustom`.
   - The Lighting tab has a **Custom** chip (keyboards with a matrix only). It is
     selected whenever `getEffect` reports a custom frame, and clicking it pushes the
-    saved painting the same way as opening the editor. With no saved painting it
+    saved painting the same way as the editor's first edit. With no saved painting it
     pushes an all-off frame.
   - "Never reapplies on its own" means: nothing at login or in the background.
-    Pushing the painting when the user opens the editor or clicks Custom is
+    Pushing the painting when the user edits in the editor or clicks Custom is
     expected.
 - **Performance tab**: large DPI readout + tick slider (100 → `maxDPI`, step 50,
   X and Y kept equal); the DPI value is sent when the slider is released, not
@@ -266,8 +267,9 @@ reverts and shows a short inline error in the card.
 - Capability-driven architecture (A).
 - Support only the currently connected devices for now; more later.
 - Fire effect deferred.
-- Key editor sync: full painting pushed on opening the editor or clicking the
-  Lighting tab's Custom chip; single rows after that.
+- Key editor sync: full painting pushed on the editor's first edit or clicking the
+  Lighting tab's Custom chip; single rows after that. Opening the editor alone
+  leaves the running effect alone.
 - Canvas top-left logo as the desktop icon.
 
 ## Calls made by Claude (please check)

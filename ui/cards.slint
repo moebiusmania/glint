@@ -226,12 +226,30 @@ export component ColourCard inherits Card {
     callback pick-colour(color);
     callback pick-hex(string);
 
+    // The custom colour being picked, as HSV; sent on release, shown live.
     property <float> draft-hue;
+    property <float> draft-sat;
     property <float> draft-value;
-    property <[color]> swatches: [#44d62c, #ffffff, #ff2d55, #1ec8ff, #ffb800, #9b5cff];
-    property <[string]> swatch-names: ["Green", "White", "Red", "Blue", "Amber", "Violet"];
+    property <color> draft: hsv(root.draft-hue, root.draft-sat, root.draft-value);
+    // Presets: the brand green and white, then by hue. Keep `custom` below in step.
+    property <[color]> swatches: [
+        #44d62c, #ffffff, #ff2d55, #ff6a00, #ffb800, #fff200,
+        #a6ff00, #00e5b0, #1ec8ff, #2d5bff, #9b5cff, #ff4fd8,
+    ];
+    property <[string]> swatch-names: [
+        "Green", "White", "Red", "Orange", "Amber", "Yellow",
+        "Lime", "Teal", "Blue", "Indigo", "Violet", "Pink",
+    ];
     property <bool> custom: !(root.colour == #44d62c || root.colour == #ffffff || root.colour == #ff2d55
-        || root.colour == #1ec8ff || root.colour == #ffb800 || root.colour == #9b5cff);
+        || root.colour == #ff6a00 || root.colour == #ffb800 || root.colour == #fff200
+        || root.colour == #a6ff00 || root.colour == #00e5b0 || root.colour == #1ec8ff
+        || root.colour == #2d5bff || root.colour == #9b5cff || root.colour == #ff4fd8);
+
+    // A point of the saturation/brightness square, as fractions of its size.
+    function set-sv(fx: float, fy: float) {
+        root.draft-sat = clamp(fx, 0, 1);
+        root.draft-value = clamp(1 - fy, 0, 1);
+    }
 
     CardTitle { text: root.title; }
     if root.show-colour: FlexboxLayout {
@@ -251,7 +269,8 @@ export component ColourCard inherits Card {
             border-color: root.custom ? Theme.text : self.hovered ? #5a5a5e : #333336;
             clicked => {
                 root.draft-hue = root.colour.to-hsv().hue;
-                root.draft-value = root.colour.to-hsv().value * 100;
+                root.draft-sat = root.colour.to-hsv().saturation;
+                root.draft-value = root.colour.to-hsv().value;
                 picker.show();
             }
             HorizontalLayout {
@@ -297,13 +316,66 @@ export component ColourCard inherits Card {
             VerticalLayout {
                 padding: 16px;
                 spacing: 12px;
+                // Saturation left to right, brightness bottom to top, for the hue below.
+                Rectangle {
+                    height: 160px;
+                    Rectangle {
+                        border-radius: 6px;
+                        clip: true;
+                        background: @linear-gradient(90deg, #ffffff 0%, hsv(root.draft-hue, 1, 1) 100%);
+                        Rectangle {
+                            background: @linear-gradient(180deg, #00000000 0%, #000000 100%);
+                        }
+                    }
+                    Rectangle {
+                        width: 16px;
+                        height: 16px;
+                        x: root.draft-sat * parent.width - self.width / 2;
+                        y: (1 - root.draft-value) * parent.height - self.height / 2;
+                        border-radius: 8px;
+                        border-width: 2px;
+                        border-color: #ffffff;
+                        background: root.draft;
+                        drop-shadow-blur: 4px;
+                        drop-shadow-color: #000000a0;
+                    }
+                    TouchArea {
+                        mouse-cursor: crosshair;
+                        accessible-role: none; // the hex field and hue slider cover keyboard use
+                        pointer-event(e) => {
+                            if (e.button != PointerEventButton.left) {
+                                return;
+                            }
+                            if (e.kind == PointerEventKind.down) {
+                                root.set-sv(self.mouse-x / self.width, self.mouse-y / self.height);
+                            } else if (e.kind == PointerEventKind.up) {
+                                root.pick-colour(root.draft);
+                            }
+                        }
+                        moved => {
+                            if (self.pressed) {
+                                root.set-sv(self.mouse-x / self.width, self.mouse-y / self.height);
+                            }
+                        }
+                    }
+                }
+                Text { text: "Hue"; font-size: 12px; color: Theme.muted; }
+                TickSlider {
+                    label: "Hue";
+                    value <=> root.draft-hue;
+                    minimum: 0;
+                    maximum: 360;
+                    step: 1;
+                    ticks: 36;
+                    released(v) => { root.pick-colour(root.draft); }
+                }
                 HorizontalLayout {
                     spacing: 10px;
                     Rectangle {
                         width: 32px;
                         height: 32px;
                         border-radius: 6px;
-                        background: hsv(hue-slider.value, 1, value-slider.value / 100);
+                        background: root.draft;
                     }
                     HexField {
                         horizontal-stretch: 1;
@@ -313,26 +385,6 @@ export component ColourCard inherits Card {
                             picker.close();
                         }
                     }
-                }
-                Text { text: "Hue"; font-size: 12px; color: Theme.muted; }
-                hue-slider := TickSlider {
-                    label: "Hue";
-                    value: root.draft-hue;
-                    minimum: 0;
-                    maximum: 360;
-                    step: 1;
-                    ticks: 36;
-                    released(v) => { root.pick-colour(hsv(v, 1, value-slider.value / 100)); }
-                }
-                Text { text: "Brightness of colour"; font-size: 12px; color: Theme.muted; }
-                value-slider := TickSlider {
-                    label: "Colour value";
-                    value: root.draft-value;
-                    minimum: 0;
-                    maximum: 100;
-                    step: 1;
-                    ticks: 30;
-                    released(v) => { root.pick-colour(hsv(hue-slider.value, 1, v / 100)); }
                 }
             }
         }

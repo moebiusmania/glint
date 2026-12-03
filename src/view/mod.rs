@@ -4,9 +4,10 @@ pub mod editor;
 pub mod lighting;
 pub mod performance;
 
-use crate::daemon::DeviceInfo;
+use crate::daemon::{DeviceInfo, DeviceKind};
 use crate::model::caps::{Capabilities, Zone};
 use crate::model::effect::EffectKind;
+use std::collections::HashMap;
 
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub enum DaemonStatus {
@@ -89,18 +90,62 @@ fn capitalise(s: &str) -> String {
 }
 
 pub fn rail_meta(d: &DeviceInfo) -> String {
-    match d.id.kind.as_str() {
-        "keyboard" => "Keyboard, USB".into(),
-        "mouse" => match d.state.poll_rate {
+    match &d.id.kind {
+        DeviceKind::Keyboard => "Keyboard, USB".into(),
+        DeviceKind::Mouse => match d.state.poll_rate {
             Some(hz) => format!("Mouse, {hz} Hz"),
             None => "Mouse".into(),
         },
-        other => capitalise(other),
+        DeviceKind::Other(other) => capitalise(other),
     }
 }
 
 pub fn type_line(d: &DeviceInfo) -> String {
-    capitalise(&d.id.kind)
+    capitalise(d.id.kind.name())
+}
+
+/// The setting a change writes; changes of different slots don't supersede each other.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum Slot {
+    /// The whole Lighting tab (effect, colour, brightness): one rollback snapshot.
+    Lighting,
+    Dpi,
+    Poll,
+}
+
+/// Orders the changes sent to devices, so a late result can tell whether a
+/// newer change replaced it. Stamps only grow, so a value changed and then
+/// changed back still counts as replaced (comparing values can't see that).
+#[derive(Debug, Default)]
+pub struct Stamps {
+    last: u64,
+    latest: HashMap<(String, Slot), u64>,
+}
+
+impl Stamps {
+    /// Stamp a new change of `slot` on `serial`; it becomes the latest.
+    pub fn issue(&mut self, serial: &str, slot: Slot) -> u64 {
+        self.last += 1;
+        self.latest.insert((serial.to_string(), slot), self.last);
+        self.last
+    }
+
+    /// Whether `stamp` is still the latest change of `slot` on `serial`.
+    pub fn is_latest(&self, serial: &str, slot: Slot, stamp: u64) -> bool {
+        self.latest.get(&(serial.to_string(), slot)) == Some(&stamp)
+    }
+
+    /// A mark of now, for `changed_since`.
+    pub fn mark(&self) -> u64 {
+        self.last
+    }
+
+    /// Whether any change was made to `serial` after `mark`.
+    pub fn changed_since(&self, serial: &str, mark: u64) -> bool {
+        self.latest
+            .iter()
+            .any(|((s, _), &stamp)| s == serial && stamp > mark)
+    }
 }
 
 /// Effects offered by every zone, in the first zone's declaration order.
@@ -179,7 +224,7 @@ mod tests {
             id: Identity {
                 serial: "KB1".into(),
                 name: "Razer Huntsman Mini".into(),
-                kind: "keyboard".into(),
+                kind: DeviceKind::Keyboard,
                 firmware: "v1.0".into(),
                 driver: "3.12.4".into(),
                 vid_pid: (0x1532, 0x0257),
@@ -201,7 +246,7 @@ mod tests {
             id: Identity {
                 serial: "M1".into(),
                 name: "Razer DeathAdder V2".into(),
-                kind: "mouse".into(),
+                kind: DeviceKind::Mouse,
                 firmware: "v1.2".into(),
                 driver: "3.12.4".into(),
                 vid_pid: (0x1532, 0x0084),
@@ -370,5 +415,37 @@ mod tests {
         let (t, s) = daemon_line(&NotRunning, 0);
         assert_eq!(t, "OpenRazer daemon not running");
         assert_eq!(s, "Start it with: systemctl --user start openrazer-daemon");
+    }
+
+    #[test]
+    fn stamps_see_a_value_changed_back() {
+        // 800 -> 1600 (fails later), 1600 -> 3200, 3200 -> 1600: the value is
+        // back to the first change's, but the first change is no longer latest.
+        let mut s = Stamps::default();
+        let first = s.issue("M", Slot::Dpi);
+        s.issue("M", Slot::Dpi);
+        let third = s.issue("M", Slot::Dpi);
+        assert!(!s.is_latest("M", Slot::Dpi, first));
+        assert!(s.is_latest("M", Slot::Dpi, third));
+    }
+
+    #[test]
+    fn stamps_are_per_device_and_slot() {
+        let mut s = Stamps::default();
+        let poll = s.issue("M", Slot::Poll);
+        s.issue("M", Slot::Dpi);
+        s.issue("K", Slot::Poll);
+        assert!(s.is_latest("M", Slot::Poll, poll));
+    }
+
+    #[test]
+    fn stamps_changed_since() {
+        let mut s = Stamps::default();
+        s.issue("K", Slot::Lighting);
+        let mark = s.mark();
+        assert!(!s.changed_since("M", mark) && !s.changed_since("K", mark));
+        s.issue("M", Slot::Dpi);
+        assert!(s.changed_since("M", mark));
+        assert!(!s.changed_since("K", mark));
     }
 }

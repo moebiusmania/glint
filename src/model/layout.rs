@@ -2,6 +2,7 @@
 
 use serde::Deserialize;
 use std::collections::HashMap;
+use std::sync::LazyLock;
 
 /// One key in the drawn layout. `matrix` is `None` for keys that have no LED.
 #[derive(Debug, Clone, PartialEq)]
@@ -40,13 +41,22 @@ const EMBEDDED: &[&str] = &[include_str!("../../layouts/huntsman_mini.toml")];
 
 const FALLBACK_LOCALE: &str = "en_US";
 
+/// The embedded layout files, parsed once (they're consulted on every refresh).
+static LAYOUTS: LazyLock<Vec<LayoutFile>> = LazyLock::new(|| {
+    EMBEDDED
+        .iter()
+        .filter_map(|src| {
+            toml::from_str(src)
+                .inspect_err(|e| eprintln!("glint: bad embedded layout: {e}"))
+                .ok()
+        })
+        .collect()
+});
+
 /// Layout for a device: the embedded file matching `vid_pid`, with legends
 /// for `locale` (falling back to en_US, then the key id), or a plain grid.
 pub fn layout_for(vid_pid: (u16, u16), locale: &str, dims: (u8, u8)) -> KeyboardLayout {
-    for src in EMBEDDED {
-        let Ok(file) = toml::from_str::<LayoutFile>(src) else {
-            continue;
-        };
+    for file in LAYOUTS.iter() {
         if (file.vid_pid[0], file.vid_pid[1]) != vid_pid {
             continue;
         }
