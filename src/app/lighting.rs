@@ -94,6 +94,30 @@ impl App {
         }
     }
 
+    /// Re-read the selected device's state and reseed its cards, so they show
+    /// the hardware even when the daemon's effect sync changed it meanwhile.
+    pub(super) fn reload_selected(&self) {
+        let Some((serial, caps)) = self.state.borrow().selected().map(|d| (d.id.serial.clone(), d.caps.clone())) else {
+            return;
+        };
+        let Some(daemon) = self.daemon.borrow().clone() else { return };
+        let app = self.clone();
+        let _ = slint::spawn_local(async move {
+            let Ok(fresh) = daemon.read_state(&serial, &caps).await else { return };
+            {
+                let mut s = app.state.borrow_mut();
+                // Ignore a stale result: the selection moved on while we read.
+                if s.selected.as_deref() != Some(serial.as_str()) {
+                    return;
+                }
+                let Some(d) = s.devices.iter_mut().find(|d| d.id.serial == serial) else { return };
+                d.state = fresh;
+                app.lighting.borrow_mut().insert(serial, LightingUi::seed(d));
+            }
+            app.refresh_cards();
+        });
+    }
+
     fn toggle_zone(&self, id: &str) {
         {
             let s = self.state.borrow();
@@ -123,7 +147,14 @@ impl App {
         let Some(daemon) = self.daemon.borrow().clone() else { return };
         let app = self.clone();
         let _ = slint::spawn_local(async move {
-            let result = send_to(&daemon, &serial, &zones, &next, target).await;
+            let mut sent = Vec::new();
+            let result = send_to(&daemon, &serial, &zones, &next, target, &mut sent).await;
+            if result.is_err() {
+                // Best effort: put back the zones that took the new setting, so
+                // the hardware matches the reverted cards.
+                let undo: Vec<Zone> = sent.into_iter().map(|i| zones[i].clone()).collect();
+                let _ = send_to(&daemon, &serial, &undo, &prev, target, &mut Vec::new()).await;
+            }
             app.settle(&serial, &prev, &next, result);
         });
     }
@@ -132,12 +163,8 @@ impl App {
         let error = match result {
             Ok(()) => String::new(),
             Err(e) => {
-                let mut map = self.lighting.borrow_mut();
-                // Only revert if nothing changed since; a newer change owns the state.
-                if let Some(ui) = map.get_mut(serial)
-                    && ui == next
-                {
-                    *ui = prev.clone();
+                if let Some(ui) = self.lighting.borrow_mut().get_mut(serial) {
+                    ui.revert_if_current(prev, next);
                 }
                 lv::apply_error(&e)
             }
@@ -150,17 +177,26 @@ impl App {
     }
 }
 
-async fn send_to(daemon: &Daemon, serial: &str, zones: &[Zone], ui: &LightingUi, target: Target) -> zbus::Result<()> {
-    for z in zones {
+/// Send `ui` to `zones` in order, stopping at the first error. `sent` gets the
+/// index of every zone that accepted a call, for rolling back on failure.
+async fn send_to(
+    daemon: &Daemon,
+    serial: &str,
+    zones: &[Zone],
+    ui: &LightingUi,
+    target: Target,
+    sent: &mut Vec<usize>,
+) -> zbus::Result<()> {
+    for (i, z) in zones.iter().enumerate() {
         match target {
             Target::Effect => {
-                if let Some(call) = z.call_for(&ui.setting) {
-                    daemon.apply(serial, &call).await?;
-                }
+                let Some(call) = z.call_for(&ui.setting) else { continue };
+                daemon.apply(serial, &call).await?;
             }
             Target::Brightness if z.has_brightness => daemon.set_brightness(serial, z, ui.brightness).await?,
-            Target::Brightness => {}
+            Target::Brightness => continue,
         }
+        sent.push(i);
     }
     Ok(())
 }
@@ -178,7 +214,7 @@ fn push_cards(w: &AppWindow, d: &DeviceInfo, ui: &LightingUi) {
         selected: ui.selected_zones.contains(&i),
     })));
     w.set_effect(fx_kind(s.kind));
-    w.set_random(s.variant == Variant::Random);
+    w.set_random(lv::shows_random(s));
     w.set_speed(lv::speed_index(s.speed));
     w.set_wave_r2l(s.wave == WaveDir::RightToLeft);
     w.set_show_variant(lv::show_variant(s.kind));

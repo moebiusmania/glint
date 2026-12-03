@@ -41,6 +41,17 @@ impl LightingUi {
         self.zones(caps).iter().filter_map(|z| z.call_for(&self.setting)).collect()
     }
 
+    /// After a failed change from `prev` to `next`: put `prev` back, unless a
+    /// newer change has replaced `next` since (that change owns the state).
+    /// Returns whether it reverted.
+    pub fn revert_if_current(&mut self, prev: &LightingUi, next: &LightingUi) -> bool {
+        if self != next {
+            return false;
+        }
+        *self = prev.clone();
+        true
+    }
+
     /// Toggle a zone's selection; deselecting the last selected zone is ignored.
     pub fn toggle_zone(&mut self, index: usize) {
         if let Some(pos) = self.selected_zones.iter().position(|&i| i == index) {
@@ -62,6 +73,12 @@ pub fn show_variant(kind: EffectKind) -> bool {
 /// Short / Medium / Long sub-choice.
 pub fn show_speed(kind: EffectKind) -> bool {
     matches!(kind, EffectKind::Reactive | EffectKind::Starlight)
+}
+
+/// Whether the preview should use rotating hues: only for effects that have a
+/// Random variant, so a leftover `Random` doesn't leak into Static or Reactive.
+pub fn shows_random(s: &EffectSetting) -> bool {
+    show_variant(s.kind) && s.variant == Variant::Random
 }
 
 pub fn show_colour(s: &EffectSetting) -> bool {
@@ -192,6 +209,41 @@ mod tests {
         assert_eq!(ui.selected_zones, vec![1], "last zone stays selected");
         ui.toggle_zone(0);
         assert_eq!(ui.selected_zones, vec![0, 1]);
+    }
+
+    #[test]
+    fn revert_when_still_current() {
+        let prev = LightingUi::seed(&kb(zs(None, None)));
+        let mut next = prev.clone();
+        next.setting.kind = Spectrum;
+        let mut ui = next.clone();
+        assert!(ui.revert_if_current(&prev, &next));
+        assert_eq!(ui, prev);
+    }
+
+    #[test]
+    fn revert_skipped_after_newer_change() {
+        let prev = LightingUi::seed(&kb(zs(None, None)));
+        let mut next = prev.clone();
+        next.setting.kind = Spectrum;
+        let mut ui = next.clone();
+        ui.setting.kind = Off; // a newer change landed before the failure came back
+        let newer = ui.clone();
+        assert!(!ui.revert_if_current(&prev, &next));
+        assert_eq!(ui, newer);
+    }
+
+    #[test]
+    fn random_only_for_variant_effects() {
+        let mut s = LightingUi::seed(&kb(zs(None, None))).setting;
+        s.variant = Variant::Random;
+        for (kind, random) in [(Breathing, true), (Starlight, true), (Ripple, true), (Static, false), (Reactive, false), (Spectrum, false)] {
+            s.kind = kind;
+            assert_eq!(shows_random(&s), random, "{kind:?}");
+        }
+        s.kind = Breathing;
+        s.variant = Variant::Single;
+        assert!(!shows_random(&s));
     }
 
     #[test]

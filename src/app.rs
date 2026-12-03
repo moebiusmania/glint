@@ -49,6 +49,7 @@ impl App {
             }
             app.reset_tab();
             app.push();
+            app.reload_selected();
         });
         let app = self.clone();
         w.on_retry_daemon(move || {
