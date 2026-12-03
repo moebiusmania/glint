@@ -1,0 +1,17 @@
+[package]
+name = "glint"
+version = "0.1.0"
+edition = "2024"
+
+[dependencies]
+slint = { version = "1.19", default-features = false, features = ["std", "backend-winit", "renderer-femtovg", "accessibility", "compat-1-2", "unstable-winit-030"] }
+zbus = "6.6"
+zbus_xml = "6.1"
+serde = { version = "1", features = ["derive"] }
+toml = "1.2"
+directories = "6"
+thiserror = "2"
+futures-util = "0.3"
+
+[build-dependencies]
+slint-build = "1.19"

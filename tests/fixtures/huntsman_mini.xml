@@ -1,0 +1,184 @@
+<!DOCTYPE node PUBLIC "-//freedesktop//DTD D-BUS Object Introspection 1.0//EN"
+"http://www.freedesktop.org/standards/dbus/1.0/introspect.dtd">
+<node name="/org/razer/device/PM2502F89300202">
+  <interface name="org.freedesktop.DBus.Introspectable">
+    <method name="Introspect">
+      <arg direction="out" type="s" />
+    </method>
+  </interface>
+  <interface name="razer.device.misc">
+    <method name="getDeviceImage">
+      <arg direction="out" type="s" />
+    </method>
+    <method name="hasDedicatedMacroKeys">
+      <arg direction="out" type="b" />
+    </method>
+    <method name="getRazerUrls">
+      <arg direction="out" type="s" />
+    </method>
+    <method name="getDeviceMode">
+      <arg direction="out" type="s" />
+    </method>
+    <method name="getSerial">
+      <arg direction="out" type="s" />
+    </method>
+    <method name="setDeviceMode">
+      <arg direction="in"  type="y" name="mode_id" />
+      <arg direction="in"  type="y" name="param" />
+    </method>
+    <method name="getVidPid">
+      <arg direction="out" type="ai" />
+    </method>
+    <method name="getDriverVersion">
+      <arg direction="out" type="s" />
+    </method>
+    <method name="resumeDevice">
+    </method>
+    <method name="suspendDevice">
+    </method>
+    <method name="getFirmware">
+      <arg direction="out" type="s" />
+    </method>
+    <method name="getMatrixDimensions">
+      <arg direction="out" type="ai" />
+    </method>
+    <method name="hasMatrix">
+      <arg direction="out" type="b" />
+    </method>
+    <method name="getDeviceName">
+      <arg direction="out" type="s" />
+    </method>
+    <method name="getKeyboardLayout">
+      <arg direction="out" type="s" />
+    </method>
+    <method name="getDeviceType">
+      <arg direction="out" type="s" />
+    </method>
+  </interface>
+  <interface name="razer.device.lighting.chroma">
+    <method name="restoreLastEffect">
+    </method>
+    <method name="getEffectSpeed">
+      <arg direction="out" type="i" />
+    </method>
+    <method name="getEffect">
+      <arg direction="out" type="s" />
+    </method>
+    <method name="getEffectColors">
+      <arg direction="out" type="ay" />
+    </method>
+    <method name="getWaveDir">
+      <arg direction="out" type="i" />
+    </method>
+    <method name="setWave">
+      <arg direction="in"  type="i" name="direction" />
+    </method>
+    <method name="setStatic">
+      <arg direction="in"  type="y" name="red" />
+      <arg direction="in"  type="y" name="green" />
+      <arg direction="in"  type="y" name="blue" />
+    </method>
+    <method name="setSpectrum">
+    </method>
+    <method name="setReactive">
+      <arg direction="in"  type="y" name="red" />
+      <arg direction="in"  type="y" name="green" />
+      <arg direction="in"  type="y" name="blue" />
+      <arg direction="in"  type="y" name="speed" />
+    </method>
+    <method name="setNone">
+    </method>
+    <method name="setBreathRandom">
+    </method>
+    <method name="setBreathSingle">
+      <arg direction="in"  type="y" name="red" />
+      <arg direction="in"  type="y" name="green" />
+      <arg direction="in"  type="y" name="blue" />
+    </method>
+    <method name="setBreathDual">
+      <arg direction="in"  type="y" name="red1" />
+      <arg direction="in"  type="y" name="green1" />
+      <arg direction="in"  type="y" name="blue1" />
+      <arg direction="in"  type="y" name="red2" />
+      <arg direction="in"  type="y" name="green2" />
+      <arg direction="in"  type="y" name="blue2" />
+    </method>
+    <method name="setCustom">
+    </method>
+    <method name="setKeyRow">
+      <arg direction="in"  type="ay" name="payload" />
+    </method>
+    <method name="setStarlightRandom">
+      <arg direction="in"  type="y" name="speed" />
+    </method>
+    <method name="setStarlightSingle">
+      <arg direction="in"  type="y" name="red" />
+      <arg direction="in"  type="y" name="green" />
+      <arg direction="in"  type="y" name="blue" />
+      <arg direction="in"  type="y" name="speed" />
+    </method>
+    <method name="setStarlightDual">
+      <arg direction="in"  type="y" name="red1" />
+      <arg direction="in"  type="y" name="green1" />
+      <arg direction="in"  type="y" name="blue1" />
+      <arg direction="in"  type="y" name="red2" />
+      <arg direction="in"  type="y" name="green2" />
+      <arg direction="in"  type="y" name="blue2" />
+      <arg direction="in"  type="y" name="speed" />
+    </method>
+  </interface>
+  <interface name="razer.device.lighting.brightness">
+    <method name="getBrightness">
+      <arg direction="out" type="d" />
+    </method>
+    <method name="setBrightness">
+      <arg direction="in"  type="d" name="brightness" />
+    </method>
+  </interface>
+  <interface name="razer.device.led.gamemode">
+    <method name="getGameMode">
+      <arg direction="out" type="b" />
+    </method>
+    <method name="setGameMode">
+      <arg direction="in"  type="b" name="enable" />
+    </method>
+  </interface>
+  <interface name="razer.device.led.macromode">
+    <method name="getMacroMode">
+      <arg direction="out" type="b" />
+    </method>
+    <method name="setMacroMode">
+      <arg direction="in"  type="b" name="enable" />
+    </method>
+    <method name="getMacroEffect">
+      <arg direction="out" type="i" />
+    </method>
+    <method name="setMacroEffect">
+      <arg direction="in"  type="y" name="effect" />
+    </method>
+  </interface>
+  <interface name="razer.device.macro">
+    <method name="getMacros">
+      <arg direction="out" type="s" />
+    </method>
+    <method name="deleteMacro">
+      <arg direction="in"  type="s" name="macro_key" />
+    </method>
+    <method name="addMacro">
+      <arg direction="in"  type="s" name="macro_bind_key" />
+      <arg direction="in"  type="s" name="macro_json" />
+    </method>
+  </interface>
+  <interface name="razer.device.lighting.custom">
+    <method name="setRipple">
+      <arg direction="in"  type="y" name="red" />
+      <arg direction="in"  type="y" name="green" />
+      <arg direction="in"  type="y" name="blue" />
+      <arg direction="in"  type="d" name="refresh_rate" />
+    </method>
+    <method name="setRippleRandomColour">
+      <arg direction="in"  type="d" name="refresh_rate" />
+    </method>
+  </interface>
+</node>
+
