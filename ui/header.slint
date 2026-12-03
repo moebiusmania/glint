@@ -10,34 +10,92 @@ export struct TabItem {
     label: string,
 }
 
+// A tab in the slider's language: square-cut, Chakra Petch caps, and a glowing
+// accent rail with a diamond under the selected tab. Hover grows a short rail
+// and runs the slider's scan shimmer.
 component TabButton inherits Pressable {
     in property <string> text;
     in property <bool> selected;
+    property <bool> hot: root.hovered && !root.selected;
     label: root.text;
     checkable: true;
     checked: root.selected;
-    border-width: 1px;
-    border-color: root.hovered && !root.selected ? #5a5a5e : transparent;
-    background: root.selected ? Theme.accent : transparent;
+    border-radius: 2px;
+    background: root.selected
+        ? @linear-gradient(180deg, #44d62c00 0%, #44d62c14 60%, #44d62c2e 100%)
+        : root.hot ? Theme.hover : transparent;
+    animate background { duration: 180ms; }
+
+    // Scan shimmer, only while hovered: animation-tick() redraws every frame while read.
+    if root.hot: Rectangle {
+        property <float> phase: mod(animation-tick() / 1ms, 2800) / 2800;
+        clip: true;
+        Rectangle {
+            x: -1.5 * parent.width + 4 * parent.width * parent.phase - 0.3 * parent.width;
+            width: 0.6 * parent.width;
+            background: @linear-gradient(90deg, #ffffff00 0%, #ffffff14 50%, #ffffff00 100%);
+        }
+    }
+
     HorizontalLayout {
         padding-left: 18px;
         padding-right: 18px;
-        padding-top: 9px;
-        padding-bottom: 9px;
+        padding-top: 10px;
+        padding-bottom: 11px;
         Text {
-            text: root.text;
+            text: root.text.to-uppercase();
+            font-family: Theme.heading-font;
             font-weight: 600;
-            font-size: 14px;
-            color: root.selected ? #000000 : Theme.soft;
+            font-size: 13px;
+            letter-spacing: 1.5px;
+            color: root.selected ? Theme.accent : root.hot ? Theme.text : Theme.muted;
+            animate color { duration: 180ms; }
         }
     }
+
+    // Rail: full width and glowing when selected, a short grey stub on hover.
+    Rectangle {
+        width: root.selected ? parent.width : root.hot ? parent.width * 0.3 : 0px;
+        x: (parent.width - self.width) / 2;
+        y: parent.height - 2px;
+        height: 2px;
+        background: root.selected ? Theme.accent : #5a5a5e;
+        drop-shadow-blur: root.selected ? 8px : 0px;
+        drop-shadow-color: Theme.accent;
+        animate width { duration: 250ms; easing: cubic-bezier(0.2, 0.9, 0.3, 1.4); }
+    }
+
+    // The slider's diamond thumb, sitting on the rail.
+    if root.selected: Path {
+        x: (parent.width - self.width) / 2;
+        y: parent.height - 1px - self.height / 2;
+        width: 10px;
+        height: 10px;
+        viewbox-width: 10;
+        viewbox-height: 10;
+        commands: "M5 1 9 5 5 9 1 5z";
+        fill: Theme.bg;
+        stroke: Theme.accent;
+        stroke-width: 1.5px;
+    }
+}
+
+// HUD corner bracket: an L in the accent; the default shape is the top-left one.
+component Bracket inherits Path {
+    width: 8px;
+    height: 8px;
+    viewbox-width: 8;
+    viewbox-height: 8;
+    commands: "M0.75 8 V0.75 H8";
+    stroke: Theme.accent;
+    stroke-width: 1.5px;
 }
 
 export component Tabs inherits Rectangle {
     in property <[TabItem]> tabs;
     in-out property <TabId> current;
 
-    border-radius: 8px;
+    border-radius: 3px;
     background: Theme.card;
     border-width: 1px;
     border-color: Theme.window-border;
@@ -52,6 +110,16 @@ export component Tabs inherits Rectangle {
             selected: t.id == root.current;
             clicked => { root.current = t.id; }
         }
+    }
+
+    Bracket {
+        x: -2px;
+        y: -2px;
+    }
+    Bracket {
+        x: root.width - self.width + 2px;
+        y: root.height - self.height + 2px;
+        commands: "M7.25 0 V7.25 H0";
     }
 }
 
