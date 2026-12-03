@@ -1,5 +1,6 @@
 //! Lighting tab wiring: per-device `LightingUi`, card callbacks, daemon calls.
 
+use super::optimistic::Pending;
 use super::{App, model};
 use crate::{AppWindow, FxItem, FxKind, KeyItem, KeyRow, ZoneItem};
 use glint::daemon::{Daemon, DeviceInfo};
@@ -168,49 +169,43 @@ impl App {
     /// Update the UI at once, then send the change to every selected zone.
     /// On failure the previous state comes back and the card shows the error.
     fn change(&self, target: Target, edit: impl FnOnce(&mut LightingUi)) {
-        let (serial, zones, prev, next) = {
-            let s = self.state.borrow();
-            let Some(d) = s.selected() else { return };
-            let mut map = self.lighting.borrow_mut();
-            let Some(ui) = map.get_mut(&d.id.serial) else { return };
-            let prev = ui.clone();
-            edit(ui);
-            let zones: Vec<Zone> = ui.zones(&d.caps).into_iter().cloned().collect();
-            (d.id.serial.clone(), zones, prev, ui.clone())
-        };
-        self.refresh_cards();
-        let Some(daemon) = self.daemon.borrow().clone() else { return };
-        let app = self.clone();
-        let _ = slint::spawn_local(async move {
-            let mut sent = Vec::new();
-            let result = send_to(&daemon, &serial, &zones, &next, target, &mut sent).await;
-            let current = lv::rolls_back(app.lighting.borrow().get(&serial), &next);
-            if result.is_err() && current {
-                // Best effort: put back the zones that took the new setting, so
-                // the hardware matches the reverted cards. Skipped when a newer
-                // change replaced `next`: rolling back would overwrite it.
-                let undo: Vec<Zone> = sent.into_iter().map(|i| zones[i].clone()).collect();
-                let _ = send_to(&daemon, &serial, &undo, &prev, target, &mut Vec::new()).await;
-            }
-            app.settle(&serial, &prev, &next, result);
-        });
-    }
-
-    fn settle(&self, serial: &str, prev: &LightingUi, next: &LightingUi, result: zbus::Result<()>) {
-        let error = match result {
-            Ok(()) => String::new(),
-            Err(e) => {
-                if let Some(ui) = self.lighting.borrow_mut().get_mut(serial) {
+        self.optimistic(
+            |app, daemon| {
+                let (serial, zones, prev, next) = {
+                    let s = app.state.borrow();
+                    let d = s.selected()?;
+                    let mut map = app.lighting.borrow_mut();
+                    let ui = map.get_mut(&d.id.serial)?;
+                    let prev = ui.clone();
+                    edit(ui);
+                    let zones: Vec<Zone> = ui.zones(&d.caps).into_iter().cloned().collect();
+                    (d.id.serial.clone(), zones, prev, ui.clone())
+                };
+                let send = {
+                    let (app, serial, prev, next) = (app.clone(), serial.clone(), prev.clone(), next.clone());
+                    async move {
+                        let mut sent = Vec::new();
+                        let result = send_to(&daemon, &serial, &zones, &next, target, &mut sent).await;
+                        let current = lv::rolls_back(app.lighting.borrow().get(&serial), &next);
+                        if result.is_err() && current {
+                            // Best effort: put back the zones that took the new setting, so
+                            // the hardware matches the reverted cards. Skipped when a newer
+                            // change replaced `next`: rolling back would overwrite it.
+                            let undo: Vec<Zone> = sent.into_iter().map(|i| zones[i].clone()).collect();
+                            let _ = send_to(&daemon, &serial, &undo, &prev, target, &mut Vec::new()).await;
+                        }
+                        result
+                    }
+                };
+                Some(Pending { serial, prev, next, send })
+            },
+            |app, serial, prev, next| {
+                if let Some(ui) = app.lighting.borrow_mut().get_mut(serial) {
                     ui.revert_if_current(prev, next);
                 }
-                lv::apply_error(&e)
-            }
-        };
-        let selected = self.state.borrow().selected.as_deref() == Some(serial);
-        if selected && let Some(w) = self.window.upgrade() {
-            w.set_card_error(error.into());
-            self.refresh_cards();
-        }
+            },
+            |app, _| app.refresh_cards(),
+        );
     }
 }
 

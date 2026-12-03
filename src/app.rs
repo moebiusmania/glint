@@ -2,6 +2,7 @@
 
 mod editor;
 mod lighting;
+mod optimistic;
 mod performance;
 
 use crate::{AppWindow, DeviceItem, InfoRow, TabId, TabItem};
