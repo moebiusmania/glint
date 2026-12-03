@@ -10,7 +10,7 @@ export struct FxItem {
     label: string,
 }
 
-component Card inherits Rectangle {
+export component Card inherits Rectangle {
     // flex-basis 260px, then the cards share the row equally (minmax(260px, 1fr)).
     min-width: 260px;
     preferred-width: 260px;
@@ -27,7 +27,7 @@ component Card inherits Rectangle {
     }
 }
 
-component CardTitle inherits Text {
+export component CardTitle inherits Text {
     font-weight: 600;
     font-size: 14px;
     color: Theme.text;

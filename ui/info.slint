@@ -71,14 +71,3 @@ export component EmptyState inherits VerticalLayout {
         color: Theme.muted;
     }
 }
-
-export component Placeholder inherits VerticalLayout {
-    in property <string> section;
-    alignment: center;
-    Text {
-        text: root.section + " controls are coming in a later build.";
-        horizontal-alignment: center;
-        font-size: 14px;
-        color: Theme.muted;
-    }
-}

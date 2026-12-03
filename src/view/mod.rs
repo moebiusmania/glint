@@ -2,6 +2,7 @@
 
 pub mod editor;
 pub mod lighting;
+pub mod performance;
 
 use crate::daemon::DeviceInfo;
 use crate::model::caps::{Capabilities, Zone};

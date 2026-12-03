@@ -2,11 +2,13 @@
 
 mod editor;
 mod lighting;
+mod performance;
 
 use crate::{AppWindow, DeviceItem, InfoRow, TabId, TabItem};
 use futures_util::StreamExt;
 use glint::daemon::{Daemon, DaemonEvent, DeviceInfo};
 use glint::view::lighting::LightingUi;
+use performance::push_performance;
 use glint::view::{self, AppState, DaemonStatus, Tab};
 use slint::winit_030::winit::window::{ResizeDirection, Window as WinitWindow};
 use slint::winit_030::WinitWindowAccessor;
@@ -38,6 +40,7 @@ pub fn run(window: AppWindow) -> Result<(), slint::PlatformError> {
     app.wire_actions(&window);
     app.wire_lighting(&window);
     app.wire_editor(&window);
+    app.wire_performance(&window);
     app.push();
     let starter = app.clone();
     slint::spawn_local(async move { starter.start().await }).map_err(|e| slint::PlatformError::Other(e.to_string()))?;
@@ -157,6 +160,7 @@ impl App {
                     value: value.into(),
                 })));
                 self.push_lighting(&w, d);
+                push_performance(&w, d);
             }
             None => {
                 w.set_device_name(SharedString::new());

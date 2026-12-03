@@ -2,10 +2,11 @@ import { Theme } from "theme.slint";
 import { TitleBar, ResizeHandles } from "chrome.slint";
 import { DeviceItem, DeviceRail } from "rail.slint";
 import { TabId, TabItem, Header } from "header.slint";
-import { InfoRow, InfoTab, EmptyState, Placeholder } from "info.slint";
+import { InfoRow, InfoTab, EmptyState } from "info.slint";
 import { FxKind } from "preview.slint";
 import { KeyItem, KeyRow, KeyboardStage } from "keyboard.slint";
 import { ZoneItem, MouseStage } from "mouse.slint";
+import { PerformanceTab } from "performance.slint";
 import { FxItem, EffectCard, ColourCard, BrightnessCard } from "cards.slint";
 
 export { DeviceItem, TabId, TabItem, InfoRow, FxKind, KeyItem, KeyRow, ZoneItem, FxItem }
@@ -168,11 +169,10 @@ component MainArea inherits Rectangle {
             if root.tab == TabId.device: InfoTab {
                 rows: root.info;
             }
-            if root.tab == TabId.performance: Placeholder { section: "Performance"; }
             // Tab content supplied by AppWindow (the Lighting tab, also used as the
             // Key editor), which stretches itself.
             @children
-            if root.tab != TabId.lighting && root.tab != TabId.key-editor: Rectangle {
+            if root.tab != TabId.lighting && root.tab != TabId.key-editor && root.tab != TabId.performance: Rectangle {
                 vertical-stretch: 1;
             }
         }
@@ -228,6 +228,16 @@ export component AppWindow inherits Window {
     callback clear-all();
     callback pick-brush(color);
     callback pick-brush-hex(string); // invalid input is ignored
+
+    // Performance tab.
+    in property <int> dpi;
+    in property <int> dpi-max;
+    in property <bool> has-dpi;
+    in property <[string]> dpi-scale;
+    in property <int> poll-rate;
+    in property <bool> has-poll;
+    callback dpi-released(int);
+    callback pick-poll(int);
 
     callback select-device(string);
     callback retry-daemon();
@@ -286,6 +296,19 @@ export component AppWindow inherits Window {
                     tabs: root.tabs;
                     tab <=> root.tab;
                     info: root.info;
+
+                    if root.tab == TabId.performance && root.devices.length > 0: PerformanceTab {
+                        vertical-stretch: 1;
+                        dpi: root.dpi;
+                        dpi-max: root.dpi-max;
+                        has-dpi: root.has-dpi;
+                        dpi-scale: root.dpi-scale;
+                        poll-rate: root.poll-rate;
+                        has-poll: root.has-poll;
+                        card-error: root.card-error;
+                        dpi-released(v) => { root.dpi-released(v); }
+                        pick-poll(hz) => { root.pick-poll(hz); }
+                    }
 
                     // Lighting and Key editor tabs, scrollable when the window is short.
                     if (root.tab == TabId.lighting || root.tab == TabId.key-editor) && root.devices.length > 0: flick := Flickable {
