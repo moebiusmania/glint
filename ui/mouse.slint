@@ -1,0 +1,159 @@
+// Mouse stage: the canvas mouse outline with the device's zones lit by the
+// effect preview, and one toggle chip per zone.
+
+import { Theme } from "theme.slint";
+import { Pressable } from "pressable.slint";
+import { FxKind, Preview } from "preview.slint";
+
+export struct ZoneItem {
+    id: string,
+    label: string,
+    selected: bool,
+}
+
+component ZoneChip inherits Pressable {
+    in property <ZoneItem> zone;
+    property <color> edge: root.zone.selected ? Theme.accent : root.hovered ? #5a5a5e : #3a3a3e;
+    label: root.zone.label;
+    checkable: true;
+    checked: root.zone.selected;
+    min-width: 180px;
+    min-height: 44px;
+    background: #121214;
+    border-width: 1px;
+    border-color: root.edge;
+    HorizontalLayout {
+        padding-left: 14px;
+        padding-right: 14px;
+        padding-top: 10px;
+        padding-bottom: 10px;
+        spacing: 10px;
+        VerticalLayout {
+            alignment: center;
+            Rectangle {
+                width: 16px;
+                height: 16px;
+                border-radius: 4px;
+                border-width: 1.5px;
+                border-color: root.edge;
+                background: root.zone.selected ? Theme.accent : transparent;
+            }
+        }
+        Text {
+            text: root.zone.label;
+            vertical-alignment: center;
+            font-size: 14px;
+            font-weight: 500;
+            color: Theme.text;
+        }
+    }
+}
+
+export component MouseStage inherits HorizontalLayout {
+    in property <[ZoneItem]> zones;
+    in property <FxKind> effect;
+    in property <bool> random;
+    in property <color> colour;
+    callback toggle-zone(string);
+
+    property <float> t: animation-tick() / 1ms;
+    property <color> lit-colour:
+        root.effect == FxKind.spectrum || root.effect == FxKind.wave ? Preview.hue(root.t, 4000, 0)
+        : root.random && root.effect == FxKind.breathing ? Preview.seeded(floor(root.t / 3200))
+        : root.random ? Preview.hue(root.t, 6000, 0)
+        : root.colour;
+    property <float> lit:
+        root.effect == FxKind.off ? 0
+        : root.effect == FxKind.breathing ? 1 - 0.88 * (0.5 - 0.5 * Math.cos(root.t / 3200 * 360deg))
+        : root.effect == FxKind.starlight ? Preview.twinkle(root.t, 0)
+        : 1;
+
+    alignment: center;
+    spacing: 56px;
+    padding-top: 10px;
+    padding-bottom: 10px;
+
+    VerticalLayout {
+        alignment: center;
+        Rectangle {
+            width: 190px;
+            height: 300px;
+            accessible-role: image;
+            accessible-label: "Mouse lighting preview";
+
+            Path {
+                width: 100%;
+                height: 100%;
+                viewbox-width: 190;
+                viewbox-height: 300;
+                commands: "M95 8C42 8 18 52 18 118v62c0 70 32 112 77 112s77-42 77-112v-62C172 52 148 8 95 8z";
+                fill: #121214;
+                stroke: #2a2a2d;
+                stroke-width: 2px;
+            }
+            Path {
+                width: 100%;
+                height: 100%;
+                viewbox-width: 190;
+                viewbox-height: 300;
+                commands: "M95 8v92M18 112c30 0 52-4 77-12 25 8 47 12 77 12";
+                fill: transparent;
+                stroke: #2a2a2d;
+                stroke-width: 2px;
+            }
+
+            // Only the zones the device has are drawn; there is no underglow element.
+            for z in root.zones: zone := Rectangle {
+                property <float> glow: z.selected ? root.lit : 0;
+                if z.id == "scroll": Rectangle {
+                    x: 87px;
+                    y: 40px;
+                    width: 16px;
+                    height: 40px;
+                    border-radius: 8px;
+                    background: #1b1b1e;
+                    Rectangle {
+                        border-radius: 8px;
+                        background: root.lit-colour;
+                        opacity: zone.glow;
+                        drop-shadow-blur: 8px;
+                        drop-shadow-color: root.lit-colour;
+                    }
+                }
+                if z.id == "logo": Rectangle {
+                    Path {
+                        width: 100%;
+                        height: 100%;
+                        viewbox-width: 190;
+                        viewbox-height: 300;
+                        commands: "M95 196l-16 26h8l8-13 8 13h8z";
+                        fill: #1b1b1e;
+                    }
+                    Path {
+                        width: 100%;
+                        height: 100%;
+                        viewbox-width: 190;
+                        viewbox-height: 300;
+                        commands: "M95 196l-16 26h8l8-13 8 13h8z";
+                        fill: root.lit-colour;
+                        opacity: zone.glow;
+                    }
+                }
+            }
+        }
+    }
+
+    VerticalLayout {
+        alignment: center;
+        spacing: 10px;
+        Text {
+            text: "Lighting zones";
+            font-size: 13px;
+            color: Theme.muted;
+        }
+        for z in root.zones: ZoneChip {
+            zone: z;
+            clicked => { root.toggle-zone(z.id); }
+        }
+    }
+}

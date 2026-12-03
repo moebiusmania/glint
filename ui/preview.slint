@@ -1,0 +1,37 @@
+// Effect kinds and the timing curves the keyboard and mouse previews share.
+// Times are in milliseconds (animation-tick() / 1ms).
+
+export enum FxKind { static, breathing, spectrum, wave, reactive, starlight, ripple, off, custom }
+
+export global Preview {
+    // A saturated colour whose hue cycles once per `period`; `offset` shifts the phase (0..1 = a full cycle).
+    public pure function hue(t: float, period: float, offset: float) -> color {
+        hsv(mod(t / period + offset, 1) * 360, 0.8, 1)
+    }
+
+    // A fixed hue from an integer seed, for the Random variants.
+    public pure function seeded(seed: float) -> color {
+        hsv(mod(seed * 137.5, 360), 0.8, 1)
+    }
+
+    // Breathing: 0.08 -> 1 -> 0.08 over 3.2 s, eased.
+    public pure function breath(t: float) -> float {
+        0.08 + 0.92 * (0.5 - 0.5 * Math.cos(t / 3200 * 360deg))
+    }
+
+    // Starlight twinkle over 2.6 s: dark until 62 %, peak at 74 %, dark again at 100 %.
+    public pure function twinkle(t: float, phase: float) -> float {
+        let f = mod(t / 2600 + phase, 1);
+        f < 0.62 ? 0 : f < 0.74 ? (f - 0.62) / 0.12 : 1 - (f - 0.74) / 0.26
+    }
+
+    // Boot sweep: 1.1 s per key, staggered by its x position (0..1) over 0.7 s.
+    public pure function boot(age: float, x: float) -> float {
+        let f = (age - x * 700) / 1100;
+        f < 0 ? 0 : f < 0.3 ? f / 0.3 : f < 1 ? 1 - (f - 0.3) / 0.7 : 0
+    }
+
+    public pure function boot-done(age: float) -> bool {
+        age > 1800
+    }
+}

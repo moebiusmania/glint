@@ -1,0 +1,196 @@
+// Segmented tick slider from the canvas: lit ticks up to the value, a glowing
+// diamond thumb, scale labels and a scan shimmer. Keyboard-operable; the value
+// is sent as `released` when the pointer or key is let go.
+
+import { Theme } from "theme.slint";
+
+export component TickSlider inherits FocusScope {
+    in-out property <float> value;
+    in property <float> minimum: 0;
+    in property <float> maximum: 100;
+    in property <float> step: 1;
+    in property <int> ticks: 40;
+    in property <[string]> scale;
+    in property <string> label;
+    callback released(float);
+
+    property <float> span: max(root.maximum - root.minimum, 0.000001);
+    property <float> p: clamp((root.value - root.minimum) / root.span, 0, 1);
+    property <length> gap: 3px;
+    property <length> track-top: 18px;
+    property <length> track-h: 28px;
+    property <length> tick-w: (root.width - (root.ticks - 1) * root.gap) / max(root.ticks, 1);
+    property <bool> hot: touch.has-hover || root.has-focus;
+
+    function snap(v: float) -> float {
+        clamp(root.minimum + round((v - root.minimum) / root.step) * root.step, root.minimum, root.maximum)
+    }
+    function nudge(d: float) {
+        root.value = root.snap(root.value + d);
+    }
+    function set-from-x(x: length) {
+        root.value = root.snap(root.minimum + clamp(x / max(root.width, 1px), 0, 1) * root.span);
+    }
+
+    preferred-width: 240px;
+    min-width: 120px;
+    height: root.scale.length > 0 ? 64px : 50px;
+
+    accessible-role: slider;
+    accessible-label: root.label;
+    accessible-value: round(root.value);
+    accessible-value-minimum: root.minimum;
+    accessible-value-maximum: root.maximum;
+    accessible-value-step: root.step;
+    accessible-action-increment => {
+        root.nudge(root.step);
+        root.released(root.value);
+    }
+    accessible-action-decrement => {
+        root.nudge(-root.step);
+        root.released(root.value);
+    }
+    accessible-action-set-value(v) => {
+        root.value = root.snap(v.to-float());
+        root.released(root.value);
+    }
+
+    key-pressed(event) => {
+        if (event.text == Key.LeftArrow || event.text == Key.DownArrow) {
+            root.nudge(-root.step);
+            return accept;
+        }
+        if (event.text == Key.RightArrow || event.text == Key.UpArrow) {
+            root.nudge(root.step);
+            return accept;
+        }
+        if (event.text == Key.PageUp) {
+            root.nudge(root.span / 10);
+            return accept;
+        }
+        if (event.text == Key.PageDown) {
+            root.nudge(-root.span / 10);
+            return accept;
+        }
+        if (event.text == Key.Home) {
+            root.value = root.minimum;
+            return accept;
+        }
+        if (event.text == Key.End) {
+            root.value = root.maximum;
+            return accept;
+        }
+        reject
+    }
+    key-released(event) => {
+        if (event.text == Key.LeftArrow || event.text == Key.DownArrow || event.text == Key.RightArrow
+            || event.text == Key.UpArrow || event.text == Key.PageUp || event.text == Key.PageDown
+            || event.text == Key.Home || event.text == Key.End) {
+            root.released(root.value);
+            return accept;
+        }
+        reject
+    }
+
+    // Ticks: lit up to the value; every sixth taller; the edge tick tallest.
+    for j in root.ticks: Rectangle {
+        property <bool> lit: (j + 0.5) / root.ticks <= root.p;
+        property <bool> edge: self.lit && (j + 1.5) / root.ticks > root.p;
+        property <bool> major: mod(j, 6) == 0;
+        x: j * (root.tick-w + root.gap);
+        width: root.tick-w;
+        height: root.track-h * (self.edge ? 1 : self.major ? 0.78 : self.lit ? 0.58 : 0.42);
+        y: root.track-top + root.track-h - self.height;
+        border-radius: 1px;
+        background: self.lit ? Theme.accent : self.major ? #3a3a3f : #26262a;
+        drop-shadow-blur: self.lit ? 6px : 0px;
+        drop-shadow-color: Theme.accent;
+        animate height { duration: 250ms; easing: cubic-bezier(0.2, 0.9, 0.3, 1.4); }
+        animate background { duration: 180ms; }
+    }
+
+    // Scan shimmer sweeping left to right across the lit part.
+    Rectangle {
+        property <length> w: root.p * root.width;
+        property <float> phase: mod(animation-tick() / 1ms, 2800) / 2800;
+        x: 0;
+        y: root.track-top;
+        width: self.w;
+        height: root.track-h;
+        clip: true;
+        Rectangle {
+            x: -1.5 * parent.w + 4 * parent.w * parent.phase - 0.3 * parent.w;
+            width: 0.6 * parent.w;
+            background: @linear-gradient(90deg, #ffffff00 0%, #ffffff40 50%, #ffffff00 100%);
+        }
+    }
+
+    // Thumb: a glowing line with a diamond on top.
+    Rectangle {
+        x: root.p * root.width - 1px;
+        y: 6px;
+        width: 2px;
+        height: root.track-top + root.track-h - 6px;
+        background: Theme.accent;
+        drop-shadow-blur: root.hot ? 16px : 10px;
+        drop-shadow-color: Theme.accent;
+        animate x { duration: 80ms; }
+    }
+    Path {
+        x: root.p * root.width - 7px;
+        y: 0;
+        width: 14px;
+        height: 14px;
+        viewbox-width: 14;
+        viewbox-height: 14;
+        commands: "M7 1.5 12.5 7 7 12.5 1.5 7z";
+        fill: Theme.bg;
+        stroke: Theme.accent;
+        stroke-width: 2px;
+        animate x { duration: 80ms; }
+    }
+
+    if root.scale.length > 0: HorizontalLayout {
+        y: root.track-top + root.track-h + 6px;
+        height: 12px;
+        alignment: space-between;
+        for s in root.scale: Text {
+            text: s;
+            font-family: Theme.heading-font;
+            font-weight: 500;
+            font-size: 10px;
+            // Canvas #7d7d83 is 4.49:1 on the card; this is the nearest grey that reaches 4.5:1.
+            color: #808086;
+        }
+    }
+
+    touch := TouchArea {
+        mouse-cursor: ew-resize;
+        pointer-event(event) => {
+            if (event.button != PointerEventButton.left) {
+                return;
+            }
+            if (event.kind == PointerEventKind.down) {
+                root.set-from-x(self.mouse-x);
+            } else if (event.kind == PointerEventKind.up) {
+                root.released(root.value);
+            }
+        }
+        moved => {
+            if (self.pressed) {
+                root.set-from-x(self.mouse-x);
+            }
+        }
+    }
+
+    // Focus outline, offset from the control as in the canvas.
+    Rectangle {
+        x: -6px;
+        y: -6px;
+        width: root.width + 12px;
+        height: root.height + 12px;
+        border-radius: 4px;
+        border-width: root.has-focus ? 1px : 0px;
+        border-color: Theme.accent;
+    }
+}

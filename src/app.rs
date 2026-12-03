@@ -1,13 +1,17 @@
 //! Wiring between the Slint window, the app state and the daemon.
 
+mod lighting;
+
 use crate::{AppWindow, DeviceItem, InfoRow, TabId, TabItem};
 use futures_util::StreamExt;
 use glint::daemon::{Daemon, DaemonEvent, DeviceInfo};
+use glint::view::lighting::LightingUi;
 use glint::view::{self, AppState, DaemonStatus, Tab};
 use slint::winit_030::winit::window::{ResizeDirection, Window as WinitWindow};
 use slint::winit_030::WinitWindowAccessor;
 use slint::{ComponentHandle, ModelRc, SharedString, VecModel, Weak};
 use std::cell::RefCell;
+use std::collections::HashMap;
 use std::rc::Rc;
 
 #[derive(Clone)]
@@ -15,6 +19,8 @@ struct App {
     window: Weak<AppWindow>,
     state: Rc<RefCell<AppState>>,
     daemon: Rc<RefCell<Option<Daemon>>>,
+    /// Lighting tab state per device serial.
+    lighting: Rc<RefCell<HashMap<String, LightingUi>>>,
 }
 
 pub fn run(window: AppWindow) -> Result<(), slint::PlatformError> {
@@ -22,9 +28,11 @@ pub fn run(window: AppWindow) -> Result<(), slint::PlatformError> {
         window: window.as_weak(),
         state: Rc::default(),
         daemon: Rc::default(),
+        lighting: Rc::default(),
     };
     wire_chrome(&window);
     app.wire_actions(&window);
+    app.wire_lighting(&window);
     app.push();
     let starter = app.clone();
     slint::spawn_local(async move { starter.start().await }).map_err(|e| slint::PlatformError::Other(e.to_string()))?;
@@ -36,6 +44,9 @@ impl App {
         let app = self.clone();
         w.on_select_device(move |serial| {
             app.state.borrow_mut().selected = Some(serial.to_string());
+            if let Some(w) = app.window.upgrade() {
+                w.set_card_error(SharedString::new());
+            }
             app.reset_tab();
             app.push();
         });
@@ -111,6 +122,7 @@ impl App {
     /// Push every model derived from the state to the window.
     fn push(&self) {
         let Some(w) = self.window.upgrade() else { return };
+        self.sync_lighting();
         let s = self.state.borrow();
         let (title, detail) = view::daemon_line(&s.status, s.devices.len());
         w.set_daemon_title(title.into());
@@ -137,6 +149,7 @@ impl App {
                     key: key.into(),
                     value: value.into(),
                 })));
+                self.push_lighting(&w, d);
             }
             None => {
                 w.set_device_name(SharedString::new());

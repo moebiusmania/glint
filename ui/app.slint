@@ -3,8 +3,96 @@ import { TitleBar, ResizeHandles } from "chrome.slint";
 import { DeviceItem, DeviceRail } from "rail.slint";
 import { TabId, TabItem, Header } from "header.slint";
 import { InfoRow, InfoTab, EmptyState, Placeholder } from "info.slint";
+import { FxKind } from "preview.slint";
+import { KeyItem, KeyRow, KeyboardStage } from "keyboard.slint";
+import { ZoneItem, MouseStage } from "mouse.slint";
+import { FxItem, EffectCard, ColourCard, BrightnessCard } from "cards.slint";
 
-export { DeviceItem, TabId, TabItem, InfoRow }
+export { DeviceItem, TabId, TabItem, InfoRow, FxKind, KeyItem, KeyRow, ZoneItem, FxItem }
+
+component LightingTab inherits VerticalLayout {
+    in property <[KeyRow]> key-rows;
+    in property <bool> is-keyboard;
+    in property <[ZoneItem]> zones;
+    in property <[FxItem]> effects;
+    in property <FxKind> effect;
+    in property <bool> random;
+    in property <int> speed;
+    in property <bool> wave-r2l;
+    in property <bool> show-variant;
+    in property <bool> show-speed;
+    in property <bool> show-colour;
+    in property <string> no-colour-msg;
+    in property <color> colour;
+    in property <string> colour-hex;
+    in property <bool> show-brightness;
+    in property <float> brightness;
+    in property <string> brightness-hint;
+    in property <string> card-error;
+    callback pick-effect(FxKind);
+    callback set-random(bool);
+    callback set-speed(int);
+    callback set-wave-r2l(bool);
+    callback pick-colour(color);
+    callback pick-hex(string);
+    callback toggle-zone(string);
+    callback brightness-released(float);
+
+    spacing: 16px;
+    alignment: start;
+    if root.is-keyboard: KeyboardStage {
+        rows: root.key-rows;
+        effect: root.effect;
+        random: root.random;
+        wave-r2l: root.wave-r2l;
+        colour: root.colour;
+        brightness: root.brightness;
+    }
+    if !root.is-keyboard: MouseStage {
+        zones: root.zones;
+        effect: root.effect;
+        random: root.random;
+        colour: root.colour;
+        toggle-zone(id) => { root.toggle-zone(id); }
+    }
+    // Cards wrap like grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)).
+    FlexboxLayout {
+        spacing: 16px;
+        alignment: stretch;
+        EffectCard {
+            effects: root.effects;
+            effect: root.effect;
+            random: root.random;
+            speed: root.speed;
+            wave-r2l: root.wave-r2l;
+            show-variant: root.show-variant;
+            show-speed: root.show-speed;
+            pick-effect(k) => { root.pick-effect(k); }
+            set-random(r) => { root.set-random(r); }
+            set-speed(s) => { root.set-speed(s); }
+            set-wave-r2l(d) => { root.set-wave-r2l(d); }
+        }
+        ColourCard {
+            show-colour: root.show-colour;
+            no-colour-msg: root.no-colour-msg;
+            colour: root.colour;
+            colour-hex: root.colour-hex;
+            pick-colour(c) => { root.pick-colour(c); }
+            pick-hex(h) => { root.pick-hex(h); }
+        }
+        if root.show-brightness: BrightnessCard {
+            brightness: root.brightness;
+            hint: root.brightness-hint;
+            released(v) => { root.brightness-released(v); }
+        }
+    }
+    if root.card-error != "": Text {
+        text: root.card-error;
+        wrap: word-wrap;
+        font-size: 13px;
+        color: #ff6b6b;
+    }
+}
 
 component MainArea inherits Rectangle {
     in property <bool> has-device;
@@ -35,26 +123,31 @@ component MainArea inherits Rectangle {
         detail: root.empty-detail;
     }
 
-    if root.has-device: VerticalLayout {
-        padding-top: 28px;
-        padding-bottom: 32px;
-        padding-left: 36px;
-        padding-right: 36px;
-        spacing: 22px;
-        Header {
-            device-type: root.device-type;
-            device-name: root.device-name;
-            tabs: root.tabs;
-            tab <=> root.tab;
-        }
-        if root.tab == TabId.device: InfoTab {
-            rows: root.info;
-        }
-        if root.tab == TabId.lighting: Placeholder { section: "Lighting"; }
-        if root.tab == TabId.key-editor: Placeholder { section: "Key editor"; }
-        if root.tab == TabId.performance: Placeholder { section: "Performance"; }
-        Rectangle {
-            vertical-stretch: 1;
+    // Not conditional (hidden instead) so the tab content AppWindow supplies can sit inside.
+    Rectangle {
+        visible: root.has-device;
+        VerticalLayout {
+            padding-top: 28px;
+            padding-bottom: 32px;
+            padding-left: 36px;
+            padding-right: 36px;
+            spacing: 22px;
+            Header {
+                device-type: root.device-type;
+                device-name: root.device-name;
+                tabs: root.tabs;
+                tab <=> root.tab;
+            }
+            if root.tab == TabId.device: InfoTab {
+                rows: root.info;
+            }
+            if root.tab == TabId.key-editor: Placeholder { section: "Key editor"; }
+            if root.tab == TabId.performance: Placeholder { section: "Performance"; }
+            // Tab content supplied by AppWindow (the Lighting tab), which stretches itself.
+            @children
+            if root.tab != TabId.lighting: Rectangle {
+                vertical-stretch: 1;
+            }
         }
     }
 }
@@ -70,6 +163,34 @@ export component AppWindow inherits Window {
     in-out property <TabId> tab;
     in property <[InfoRow]> info;
     // `maximized` is the Window's builtin, kept in sync with the window manager by Slint.
+
+    // Lighting tab.
+    in property <[KeyRow]> key-rows;
+    in property <bool> is-keyboard;
+    in property <[ZoneItem]> zones;
+    in property <[FxItem]> effects;
+    in property <FxKind> effect;
+    in property <bool> random;
+    in property <int> speed; // 0..2
+    in property <bool> wave-r2l;
+    in property <bool> show-variant;
+    in property <bool> show-speed;
+    in property <bool> show-colour;
+    in property <string> no-colour-msg;
+    in property <color> colour;
+    in property <string> colour-hex;
+    in property <bool> show-brightness;
+    in property <float> brightness; // 0..100
+    in property <string> brightness-hint;
+    in property <string> card-error;
+    callback pick-effect(FxKind);
+    callback set-random(bool);
+    callback set-speed(int);
+    callback set-wave-r2l(bool);
+    callback pick-colour(color);
+    callback pick-hex(string); // from the custom colour's hex field; invalid input is ignored
+    callback toggle-zone(string);
+    callback brightness-released(float);
 
     callback select-device(string);
     callback retry-daemon();
@@ -122,6 +243,43 @@ export component AppWindow inherits Window {
                     tabs: root.tabs;
                     tab <=> root.tab;
                     info: root.info;
+
+                    // Lighting tab, scrollable when the window is short.
+                    if root.tab == TabId.lighting && root.devices.length > 0: flick := Flickable {
+                        vertical-stretch: 1;
+                        content-width: self.width;
+                        content-height: max(self.height, lighting.preferred-height);
+                        lighting := LightingTab {
+                            width: flick.width;
+                            height: flick.content-height;
+                            key-rows: root.key-rows;
+                            is-keyboard: root.is-keyboard;
+                            zones: root.zones;
+                            effects: root.effects;
+                            effect: root.effect;
+                            random: root.random;
+                            speed: root.speed;
+                            wave-r2l: root.wave-r2l;
+                            show-variant: root.show-variant;
+                            show-speed: root.show-speed;
+                            show-colour: root.show-colour;
+                            no-colour-msg: root.no-colour-msg;
+                            colour: root.colour;
+                            colour-hex: root.colour-hex;
+                            show-brightness: root.show-brightness;
+                            brightness: root.brightness;
+                            brightness-hint: root.brightness-hint;
+                            card-error: root.card-error;
+                            pick-effect(k) => { root.pick-effect(k); }
+                            set-random(r) => { root.set-random(r); }
+                            set-speed(s) => { root.set-speed(s); }
+                            set-wave-r2l(d) => { root.set-wave-r2l(d); }
+                            pick-colour(c) => { root.pick-colour(c); }
+                            pick-hex(h) => { root.pick-hex(h); }
+                            toggle-zone(id) => { root.toggle-zone(id); }
+                            brightness-released(v) => { root.brightness-released(v); }
+                        }
+                    }
                 }
             }
         }

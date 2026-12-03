@@ -1,5 +1,7 @@
 //! App state and pure view derivations (no Slint, no D-Bus).
 
+pub mod lighting;
+
 use crate::daemon::DeviceInfo;
 use crate::model::caps::{Capabilities, Zone};
 use crate::model::effect::EffectKind;

@@ -1,0 +1,336 @@
+// Lighting cards: Effect, Colour and Brightness, in a wrapping grid.
+
+import { Theme } from "theme.slint";
+import { Pressable } from "pressable.slint";
+import { TickSlider } from "tick-slider.slint";
+import { FxKind } from "preview.slint";
+
+export struct FxItem {
+    kind: FxKind,
+    label: string,
+}
+
+component Card inherits Rectangle {
+    // flex-basis 260px, then the cards share the row equally (minmax(260px, 1fr)).
+    min-width: 260px;
+    preferred-width: 260px;
+    horizontal-stretch: 1;
+    border-radius: 6px;
+    background: Theme.card;
+    border-width: 1px;
+    border-color: Theme.card-border;
+    VerticalLayout {
+        padding: 20px;
+        spacing: 14px;
+        alignment: start;
+        @children
+    }
+}
+
+component CardTitle inherits Text {
+    font-weight: 600;
+    font-size: 14px;
+    color: Theme.text;
+}
+
+// Effect chip: the selected one is accent with black text.
+component Chip inherits Pressable {
+    in property <string> text;
+    in property <bool> selected;
+    label: root.text;
+    checkable: true;
+    checked: root.selected;
+    min-height: 40px;
+    border-width: 1px;
+    border-color: root.selected ? Theme.accent : root.hovered ? #5a5a5e : #2c2c30;
+    background: root.selected ? Theme.accent : transparent;
+    HorizontalLayout {
+        padding-left: 14px;
+        padding-right: 14px;
+        Text {
+            text: root.text;
+            vertical-alignment: center;
+            font-weight: 600;
+            font-size: 13px;
+            color: root.selected ? #000000 : #e4e4e7;
+        }
+    }
+}
+
+// Secondary choice (variant, speed, direction): the selected one has an accent border.
+component OptionButton inherits Pressable {
+    in property <string> text;
+    in property <bool> selected;
+    label: root.text;
+    checkable: true;
+    checked: root.selected;
+    border-width: 1px;
+    border-color: root.selected ? Theme.accent : root.hovered ? #5a5a5e : #2c2c30;
+    HorizontalLayout {
+        padding-left: 12px;
+        padding-right: 12px;
+        padding-top: 6px;
+        padding-bottom: 6px;
+        Text {
+            text: root.text;
+            font-size: 13px;
+            color: root.selected ? Theme.text : Theme.soft;
+        }
+    }
+}
+
+component OptionRow inherits FlexboxLayout {
+    in property <string> title;
+    spacing: 10px;
+    cross-axis-alignment: center;
+    Text {
+        text: root.title;
+        font-size: 13px;
+        color: #a5a5ab;
+    }
+    @children
+}
+
+export component EffectCard inherits Card {
+    in property <[FxItem]> effects;
+    in property <FxKind> effect;
+    in property <bool> random;
+    in property <int> speed;
+    in property <bool> wave-r2l;
+    in property <bool> show-variant;
+    in property <bool> show-speed;
+    callback pick-effect(FxKind);
+    callback set-random(bool);
+    callback set-speed(int);
+    callback set-wave-r2l(bool);
+
+    CardTitle { text: "Effect"; }
+    FlexboxLayout {
+        spacing: 8px;
+        for f in root.effects: Chip {
+            text: f.label;
+            selected: f.kind == root.effect;
+            clicked => { root.pick-effect(f.kind); }
+        }
+    }
+    if root.show-variant: OptionRow {
+        title: "Colour";
+        OptionButton { text: "Single"; selected: !root.random; clicked => { root.set-random(false); } }
+        OptionButton { text: "Random"; selected: root.random; clicked => { root.set-random(true); } }
+    }
+    if root.show-speed: OptionRow {
+        title: "Speed";
+        OptionButton { text: "Short"; selected: root.speed == 0; clicked => { root.set-speed(0); } }
+        OptionButton { text: "Medium"; selected: root.speed == 1; clicked => { root.set-speed(1); } }
+        OptionButton { text: "Long"; selected: root.speed == 2; clicked => { root.set-speed(2); } }
+    }
+    if root.effect == FxKind.wave: OptionRow {
+        title: "Direction";
+        OptionButton { text: "Right to left"; selected: root.wave-r2l; clicked => { root.set-wave-r2l(true); } }
+        OptionButton { text: "Left to right"; selected: !root.wave-r2l; clicked => { root.set-wave-r2l(false); } }
+    }
+}
+
+component Swatch inherits Pressable {
+    in property <color> swatch;
+    in property <bool> selected;
+    width: 32px;
+    height: 32px;
+    checkable: true;
+    checked: root.selected;
+    background: root.swatch;
+    // Selection ring: 2px card-coloured gap, then 2px of text colour.
+    Rectangle {
+        x: -4px;
+        y: -4px;
+        width: parent.width + 8px;
+        height: parent.height + 8px;
+        border-radius: 10px;
+        border-width: root.selected ? 2px : 0px;
+        border-color: Theme.text;
+        animate border-width { duration: 200ms; }
+    }
+}
+
+component HexField inherits Rectangle {
+    in property <string> initial;
+    callback accepted(string);
+    height: 32px;
+    border-radius: 6px;
+    background: Theme.bg;
+    border-width: 1px;
+    border-color: input.has-focus ? Theme.accent : #333336;
+    input := TextInput {
+        x: 10px;
+        width: parent.width - 20px;
+        text: root.initial;
+        vertical-alignment: center;
+        font-family: Theme.heading-font;
+        font-size: 13px;
+        color: Theme.text;
+        single-line: true;
+        accessible-label: "Hex colour";
+        accepted => { root.accepted(self.text); }
+    }
+}
+
+export component ColourCard inherits Card {
+    in property <bool> show-colour;
+    in property <string> no-colour-msg;
+    in property <color> colour;
+    in property <string> colour-hex;
+    callback pick-colour(color);
+    callback pick-hex(string);
+
+    property <float> draft-hue;
+    property <float> draft-value;
+    property <[color]> swatches: [#44d62c, #ffffff, #ff2d55, #1ec8ff, #ffb800, #9b5cff];
+    property <[string]> swatch-names: ["Green", "White", "Red", "Blue", "Amber", "Violet"];
+    property <bool> custom: !(root.colour == #44d62c || root.colour == #ffffff || root.colour == #ff2d55
+        || root.colour == #1ec8ff || root.colour == #ffb800 || root.colour == #9b5cff);
+
+    CardTitle { text: "Colour"; }
+    if root.show-colour: FlexboxLayout {
+        spacing: 10px;
+        cross-axis-alignment: center;
+        for c[i] in root.swatches: Swatch {
+            swatch: c;
+            label: "Colour " + root.swatch-names[i];
+            selected: c == root.colour;
+            clicked => { root.pick-colour(c); }
+        }
+        custom-button := Pressable {
+            label: "Custom colour";
+            checkable: true;
+            checked: root.custom;
+            border-width: 1px;
+            border-color: root.custom ? Theme.text : self.hovered ? #5a5a5e : #333336;
+            clicked => {
+                root.draft-hue = root.colour.to-hsv().hue;
+                root.draft-value = root.colour.to-hsv().value * 100;
+                picker.show();
+            }
+            HorizontalLayout {
+                padding-left: 10px;
+                padding-right: 4px;
+                padding-top: 2px;
+                padding-bottom: 2px;
+                spacing: 8px;
+                Text {
+                    text: "Custom";
+                    vertical-alignment: center;
+                    font-size: 13px;
+                    color: #a5a5ab;
+                }
+                Rectangle {
+                    width: 28px;
+                    height: 26px;
+                    border-radius: 4px;
+                    background: root.colour;
+                }
+            }
+        }
+    }
+    if !root.show-colour: Text {
+        text: root.no-colour-msg;
+        wrap: word-wrap;
+        font-size: 14px;
+        color: Theme.muted;
+    }
+
+    picker := PopupWindow {
+        x: 20px;
+        y: 90px;
+        width: 280px;
+        close-policy: close-on-click-outside;
+        Rectangle {
+            border-radius: 8px;
+            background: #1a1a1d;
+            border-width: 1px;
+            border-color: #2c2c30;
+            drop-shadow-blur: 24px;
+            drop-shadow-color: #000000a0;
+            VerticalLayout {
+                padding: 16px;
+                spacing: 12px;
+                HorizontalLayout {
+                    spacing: 10px;
+                    Rectangle {
+                        width: 32px;
+                        height: 32px;
+                        border-radius: 6px;
+                        background: hsv(hue-slider.value, 1, value-slider.value / 100);
+                    }
+                    HexField {
+                        horizontal-stretch: 1;
+                        initial: root.colour-hex;
+                        accepted(text) => {
+                            root.pick-hex(text);
+                            picker.close();
+                        }
+                    }
+                }
+                Text { text: "Hue"; font-size: 12px; color: Theme.muted; }
+                hue-slider := TickSlider {
+                    label: "Hue";
+                    value: root.draft-hue;
+                    minimum: 0;
+                    maximum: 360;
+                    step: 1;
+                    ticks: 36;
+                    released(v) => { root.pick-colour(hsv(v, 1, value-slider.value / 100)); }
+                }
+                Text { text: "Brightness of colour"; font-size: 12px; color: Theme.muted; }
+                value-slider := TickSlider {
+                    label: "Colour value";
+                    value: root.draft-value;
+                    minimum: 0;
+                    maximum: 100;
+                    step: 1;
+                    ticks: 30;
+                    released(v) => { root.pick-colour(hsv(hue-slider.value, 1, v / 100)); }
+                }
+            }
+        }
+    }
+}
+
+export component BrightnessCard inherits Card {
+    in property <float> brightness;
+    in property <string> hint;
+    callback released(float);
+
+    changed brightness => {
+        slider.value = root.brightness;
+    }
+
+    HorizontalLayout {
+        CardTitle {
+            text: "Brightness";
+            horizontal-stretch: 1;
+        }
+        Text {
+            text: round(slider.value) + "%";
+            font-family: Theme.heading-font;
+            font-size: 14px;
+            font-weight: 600;
+            color: Theme.soft;
+        }
+    }
+    slider := TickSlider {
+        label: "Brightness";
+        value: root.brightness;
+        minimum: 0;
+        maximum: 100;
+        step: 1;
+        ticks: 40;
+        scale: ["0", "25", "50", "75", "100"];
+        released(v) => { root.released(v); }
+    }
+    Text {
+        text: root.hint;
+        wrap: word-wrap;
+        font-size: 13px;
+        color: Theme.muted;
+    }
+}

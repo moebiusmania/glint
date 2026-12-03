@@ -1,0 +1,186 @@
+// Keyboard stage: keycaps from the layout with an animated preview of the effect.
+
+import { Theme } from "theme.slint";
+import { FxKind, Preview } from "preview.slint";
+
+export struct KeyItem {
+    label: string,
+    width: float,
+    row: int,
+    col: int, // -1 = no matrix cell
+    colour: color,
+    painted: bool,
+}
+
+export struct KeyRow {
+    keys: [KeyItem],
+}
+
+component Keycap inherits Rectangle {
+    in property <KeyItem> item;
+    in property <int> index;
+    // Centre of the key across its row, 0..1.
+    in property <float> cx;
+    in property <float> t;
+    in property <float> age;
+    in property <FxKind> effect;
+    in property <bool> random;
+    in property <bool> wave-r2l;
+    in property <color> colour;
+    // Ripple origin (absolute) and start time.
+    in property <length> ripple-x;
+    in property <length> ripple-y;
+    in property <float> ripple-at;
+    callback entered();
+
+    property <float> phase: mod(root.index * 37, 23) / 23;
+    property <bool> hot: touch.has-hover;
+    property <float> left-at: -100000;
+    property <float> dist: sqrt(
+        Math.pow((root.absolute-position.x + root.width / 2 - root.ripple-x) / 1px, 2)
+        + Math.pow((root.absolute-position.y + root.height / 2 - root.ripple-y) / 1px, 2));
+    property <float> ring: mod(root.t - root.ripple-at, 1600) / 1600 * 700;
+
+    property <color> glow-colour:
+        root.effect == FxKind.custom ? root.item.colour
+        : root.effect == FxKind.spectrum ? Preview.hue(root.t, 4000, 0)
+        : root.effect == FxKind.wave ? Preview.hue(root.t, 4000, root.wave-r2l ? root.cx : -root.cx)
+        : root.random && root.effect == FxKind.breathing ? Preview.seeded(floor(root.t / 3200))
+        : root.random && root.effect == FxKind.starlight ? Preview.seeded(root.index + floor(root.t / 2600 + root.phase))
+        : root.random && root.effect == FxKind.ripple ? Preview.hue(root.t, 6000, 0)
+        : root.colour;
+
+    property <float> glow:
+        !Preview.boot-done(root.age) ? Preview.boot(root.age, root.cx)
+        : root.effect == FxKind.static ? 1
+        : root.effect == FxKind.breathing ? Preview.breath(root.t)
+        : root.effect == FxKind.spectrum || root.effect == FxKind.wave ? 1
+        : root.effect == FxKind.reactive ? (root.hot ? 1 : max(0, 1 - (root.t - root.left-at) / 1400))
+        : root.effect == FxKind.starlight ? Preview.twinkle(root.t, root.phase)
+        : root.effect == FxKind.ripple ? max(0, 1 - abs(root.dist - root.ring) / 40) * (1 - root.ring / 700)
+        : root.effect == FxKind.custom ? (root.item.painted ? 1 : 0)
+        : 0;
+
+    changed hot => {
+        if (root.hot) {
+            root.entered();
+        } else {
+            root.left-at = animation-tick() / 1ms;
+        }
+    }
+
+    height: 44px;
+    min-width: 0px;
+    preferred-width: 0px;
+    border-radius: 6px;
+    background: #141416;
+    border-width: 1px;
+    border-color: #262629;
+    accessible-role: text;
+    accessible-label: root.item.label == "" ? "Space" : root.item.label;
+
+    Rectangle {
+        x: 1px;
+        y: 1px;
+        width: parent.width - 2px;
+        height: parent.height - 2px;
+        opacity: root.glow;
+        border-radius: 5px;
+        background: root.glow-colour.with-alpha(0.28);
+        border-width: 1px;
+        border-color: root.glow-colour;
+        drop-shadow-blur: 12px;
+        drop-shadow-color: root.glow-colour.with-alpha(0.6);
+        Rectangle {
+            y: parent.height - 3px;
+            height: 3px;
+            background: root.glow-colour;
+            border-radius: 1.5px;
+        }
+    }
+
+    Text {
+        x: 8px;
+        y: parent.height - self.height - 6px;
+        width: parent.width - 10px;
+        text: root.item.label;
+        font-weight: 500;
+        font-size: 11px;
+        color: #8d8d93;
+        overflow: elide;
+    }
+
+    touch := TouchArea { }
+}
+
+export component KeyboardStage inherits Rectangle {
+    in property <[KeyRow]> rows;
+    in property <FxKind> effect;
+    in property <bool> random;
+    in property <bool> wave-r2l;
+    in property <color> colour;
+    in property <float> brightness; // 0..100
+
+    property <float> born: 0;
+    property <float> t: animation-tick() / 1ms;
+    property <length> ripple-x: card.absolute-position.x + card.width / 2;
+    property <length> ripple-y: card.absolute-position.y + card.height / 2;
+    property <float> ripple-at: 0;
+
+    init => {
+        root.born = animation-tick() / 1ms;
+    }
+
+    // Canvas: padding 34px 0 26px around a centred card of max-width 760px.
+    min-height: 34px + keys.preferred-height + 26px;
+    max-height: self.min-height;
+
+    card := Rectangle {
+        width: min(760px, root.width);
+        height: keys.preferred-height;
+        x: (root.width - self.width) / 2;
+        y: 34px;
+        border-radius: 12px;
+        background: #09090a;
+        border-width: 1px;
+        border-color: #1f1f22;
+        drop-shadow-blur: 30px;
+        drop-shadow-offset-y: 30px;
+        drop-shadow-color: #00000080;
+
+        keys := VerticalLayout {
+            padding: 18px;
+            spacing: 6px;
+            for r[ri] in root.rows: row := HorizontalLayout {
+                spacing: 6px;
+                for k[ki] in r.keys: Keycap {
+                    horizontal-stretch: k.width;
+                    item: k;
+                    index: ri * 17 + ki;
+                    cx: (self.x + self.width / 2) / max(row.width, 1px);
+                    t: root.t;
+                    age: root.t - root.born;
+                    effect: root.effect;
+                    random: root.random;
+                    wave-r2l: root.wave-r2l;
+                    colour: root.colour;
+                    ripple-x: root.ripple-x;
+                    ripple-y: root.ripple-y;
+                    ripple-at: root.ripple-at;
+                    entered => {
+                        root.ripple-x = self.absolute-position.x + self.width / 2;
+                        root.ripple-y = self.absolute-position.y + self.height / 2;
+                        root.ripple-at = animation-tick() / 1ms;
+                    }
+                }
+            }
+        }
+
+        // Brightness dims the whole stage, as the canvas's filter: brightness(0.3 + 0.7 b).
+        Rectangle {
+            border-radius: parent.border-radius;
+            background: black;
+            opacity: 1 - (0.3 + 0.7 * clamp(root.brightness, 0, 100) / 100);
+        }
+    }
+}
