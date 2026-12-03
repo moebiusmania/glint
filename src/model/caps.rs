@@ -1,4 +1,4 @@
-use super::effect::EffectKind;
+use super::effect::{Args, Call, EffectKind, EffectSetting, Variant};
 use std::collections::HashMap;
 
 #[derive(Debug, Clone)]
@@ -18,6 +18,34 @@ pub struct Capabilities {
     pub dpi: bool,
     pub poll_rate: bool,
 }
+
+impl Zone {
+    /// The daemon call that applies `s` to this zone; `None` for Custom
+    /// (handled by painting) or when the zone lacks the method.
+    pub fn call_for(&self, s: &EffectSetting) -> Option<Call> {
+        let p = &self.prefix;
+        let [r, g, b] = s.colour;
+        let random = s.variant == Variant::Random;
+        let (method, args) = match s.kind {
+            EffectKind::Static => (format!("set{p}Static"), Args::Rgb(r, g, b)),
+            EffectKind::Breathing if random => (format!("set{p}BreathRandom"), Args::None),
+            EffectKind::Breathing => (format!("set{p}BreathSingle"), Args::Rgb(r, g, b)),
+            EffectKind::Spectrum => (format!("set{p}Spectrum"), Args::None),
+            EffectKind::Wave => (format!("set{p}Wave"), Args::Int(s.wave.byte().into())),
+            EffectKind::Reactive => (format!("set{p}Reactive"), Args::RgbSpeed(r, g, b, s.speed.byte())),
+            EffectKind::Starlight if random => (format!("set{p}StarlightRandom"), Args::Byte(s.speed.byte())),
+            EffectKind::Starlight => (format!("set{p}StarlightSingle"), Args::RgbSpeed(r, g, b, s.speed.byte())),
+            EffectKind::Ripple if random => ("setRippleRandomColour".into(), Args::Double(RIPPLE_REFRESH)),
+            EffectKind::Ripple => ("setRipple".into(), Args::RgbDouble(r, g, b, RIPPLE_REFRESH)),
+            EffectKind::Off => (format!("set{p}None"), Args::None),
+            EffectKind::Custom => return None,
+        };
+        let interface = self.methods.get(&method)?.clone();
+        Some(Call { interface, method, args })
+    }
+}
+
+const RIPPLE_REFRESH: f64 = 0.05;
 
 #[derive(Debug, thiserror::Error)]
 pub enum CapsError {
