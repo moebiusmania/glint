@@ -1,6 +1,7 @@
 // Segmented tick slider from the canvas: lit ticks up to the value, a glowing
-// diamond thumb, scale labels and a scan shimmer. Keyboard-operable; the value
-// is sent as `released` when the pointer or key is let go.
+// diamond thumb, scale labels and a scan shimmer on hover or focus.
+// Keyboard-operable; the value is sent as `released` when the pointer or key
+// is let go.
 
 import { Theme } from "theme.slint";
 
@@ -109,8 +110,9 @@ export component TickSlider inherits FocusScope {
         animate background { duration: 180ms; }
     }
 
-    // Scan shimmer sweeping left to right across the lit part.
-    Rectangle {
+    // Scan shimmer sweeping left to right across the lit part, only while
+    // hovered or focused: animation-tick() redraws every frame while read.
+    if root.hot: Rectangle {
         property <length> w: root.p * root.width;
         property <float> phase: mod(animation-tick() / 1ms, 2800) / 2800;
         x: 0;
