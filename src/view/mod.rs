@@ -281,8 +281,7 @@ mod tests {
 
     #[test]
     fn set_devices_keeps_not_running_status() {
-        let mut s = AppState::default();
-        s.status = NotRunning;
+        let mut s = AppState { status: NotRunning, ..Default::default() };
         s.set_devices(vec![dev("a")]);
         assert!(matches!(s.status, NotRunning));
     }
