@@ -1,7 +1,9 @@
 //! zbus client for the OpenRazer daemon (`org.razer` on the session bus).
 
 use crate::model::caps::{Capabilities, Zone, capabilities};
-use crate::model::effect::{Args, Call, EffectKind, Variant, first_colour, parse_effect};
+use crate::model::effect::{
+    Args, Call, EffectKind, Speed, Variant, WaveDir, first_colour, parse_effect, speed_from_daemon, wave_from_daemon,
+};
 use futures_util::{Stream, StreamExt, stream};
 use zbus::{Connection, Message, MessageStream, message::Type as MsgType};
 
@@ -26,7 +28,10 @@ pub struct Identity {
 pub struct ZoneState {
     pub effect: Option<(EffectKind, Variant)>,
     pub colour: Option<[u8; 3]>,
-    pub brightness: f64,
+    /// 0..100; `None` when the zone has none or the read failed.
+    pub brightness: Option<f64>,
+    pub speed: Option<Speed>,
+    pub wave: Option<WaveDir>,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -159,10 +164,18 @@ impl Daemon {
                 None => None,
             };
             let brightness = match read(brightness_method(p, "get")) {
-                Some((i, m)) => self.get::<f64>(serial, &i, &m).await.unwrap_or(0.0),
-                None => 0.0,
+                Some((i, m)) => self.get::<f64>(serial, &i, &m).await.ok(),
+                None => None,
             };
-            zones.push(ZoneState { effect, colour, brightness });
+            let speed = match read(format!("get{p}EffectSpeed")) {
+                Some((i, m)) => self.get::<i32>(serial, &i, &m).await.ok().and_then(speed_from_daemon),
+                None => None,
+            };
+            let wave = match read(format!("get{p}WaveDir")) {
+                Some((i, m)) => self.get::<i32>(serial, &i, &m).await.ok().and_then(wave_from_daemon),
+                None => None,
+            };
+            zones.push(ZoneState { effect, colour, brightness, speed, wave });
         }
         let dpi = if caps.dpi {
             let xy = self.get::<Vec<i32>>(serial, DPI, "getDPI").await.ok();

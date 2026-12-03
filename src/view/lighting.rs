@@ -17,17 +17,24 @@ pub struct LightingUi {
 }
 
 impl LightingUi {
-    /// Seed from the hardware: effect, variant and colour of the first zone
-    /// (Static and the accent when unknown), every zone selected.
+    /// Seed from the hardware: effect, variant, colour, speed, wave direction
+    /// and brightness of the first zone (Static, the accent, Medium, left to
+    /// right and 100% when unknown), every zone selected.
     pub fn seed(d: &DeviceInfo) -> LightingUi {
         let first = d.state.zones.first();
         let (kind, variant) = first.and_then(|z| z.effect).unwrap_or((EffectKind::Static, Variant::Single));
         // A black "colour" is what the daemon reports for no colour (e.g. after Off).
         let colour = first.and_then(|z| z.colour).filter(|c| *c != [0, 0, 0]).unwrap_or(ACCENT);
         LightingUi {
-            setting: EffectSetting { kind, colour, variant, speed: Speed::Medium, wave: WaveDir::LeftToRight },
+            setting: EffectSetting {
+                kind,
+                colour,
+                variant,
+                speed: first.and_then(|z| z.speed).unwrap_or(Speed::Medium),
+                wave: first.and_then(|z| z.wave).unwrap_or(WaveDir::LeftToRight),
+            },
             selected_zones: (0..d.caps.zones.len()).collect(),
-            brightness: first.map_or(0.0, |z| z.brightness),
+            brightness: first.and_then(|z| z.brightness).unwrap_or(100.0),
         }
     }
 
@@ -189,7 +196,7 @@ mod tests {
         device(include_str!("../../tests/fixtures/deathadder_v2.xml"), None, zone)
     }
     fn zs(effect: Option<(EffectKind, Variant)>, colour: Option<[u8; 3]>) -> ZoneState {
-        ZoneState { effect, colour, brightness: 62.0 }
+        ZoneState { effect, colour, brightness: Some(62.0), speed: None, wave: None }
     }
 
     #[test]
@@ -207,6 +214,22 @@ mod tests {
         let ui = LightingUi::seed(&mouse(zs(None, None)));
         assert_eq!((ui.setting.kind, ui.setting.variant, ui.setting.colour), (Static, Variant::Single, ACCENT));
         assert_eq!(ui.selected_zones, vec![0, 1]);
+    }
+
+    #[test]
+    fn seed_speed_and_wave_from_hardware() {
+        let z = ZoneState { speed: Some(Speed::Long), wave: Some(WaveDir::RightToLeft), ..zs(None, None) };
+        let ui = LightingUi::seed(&kb(z));
+        assert_eq!((ui.setting.speed, ui.setting.wave), (Speed::Long, WaveDir::RightToLeft));
+        let ui = LightingUi::seed(&kb(zs(None, None)));
+        assert_eq!((ui.setting.speed, ui.setting.wave), (Speed::Medium, WaveDir::LeftToRight));
+    }
+
+    #[test]
+    fn seed_unknown_brightness_is_full() {
+        // A failed read must not show 0%.
+        let ui = LightingUi::seed(&kb(ZoneState { brightness: None, ..zs(None, None) }));
+        assert_eq!(ui.brightness, 100.0);
     }
 
     #[test]

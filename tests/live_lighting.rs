@@ -42,7 +42,9 @@ impl Drop for Restore {
                 self.daemon.apply(&self.device.id.serial, &call).await.unwrap();
             }
             for (z, st) in self.device.caps.zones.iter().zip(&self.device.state.zones) {
-                self.daemon.set_brightness(&self.device.id.serial, z, st.brightness).await.unwrap();
+                if let Some(b) = st.brightness {
+                    self.daemon.set_brightness(&self.device.id.serial, z, b).await.unwrap();
+                }
             }
             set_sync(&self.bus, self.sync).await;
         });
@@ -104,10 +106,18 @@ fn keyboard_effects_apply() {
             ui.setting = EffectSetting { kind, colour: [255, 0, 0], variant, speed, wave };
             apply(&d, &dev, &ui).await;
             assert_eq!(effects(&d, &dev).await, [Some((kind, variant))], "{kind:?} {variant:?}");
+            // Speed and wave direction read back, so the cards seed from them.
+            let z = d.read_state(KEYBOARD, &dev.caps).await.unwrap().zones.remove(0);
+            if kind == Wave {
+                assert_eq!(z.wave, Some(wave), "wave direction");
+            }
+            if matches!(kind, Reactive | Starlight) {
+                assert_eq!(z.speed, Some(speed), "{kind:?} {variant:?} speed");
+            }
         }
         let main = &dev.caps.zones[0];
         d.set_brightness(KEYBOARD, main, 40.0).await.unwrap();
-        let b = d.read_state(KEYBOARD, &dev.caps).await.unwrap().zones[0].brightness;
+        let b = d.read_state(KEYBOARD, &dev.caps).await.unwrap().zones[0].brightness.unwrap();
         assert!((b - 40.0).abs() < 1.0, "brightness {b}");
     });
 }

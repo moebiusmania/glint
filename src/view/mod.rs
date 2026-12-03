@@ -155,7 +155,7 @@ mod tests {
     use EffectKind::*;
 
     fn zs() -> ZoneState {
-        ZoneState { effect: None, colour: None, brightness: 1.0 }
+        ZoneState { effect: None, colour: None, brightness: Some(1.0), speed: None, wave: None }
     }
 
     fn kb() -> DeviceInfo {

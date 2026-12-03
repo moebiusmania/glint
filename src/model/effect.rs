@@ -102,6 +102,25 @@ pub fn first_colour(bytes: &[u8]) -> Option<[u8; 3]> {
     bytes.get(..3).map(|c| [c[0], c[1], c[2]])
 }
 
+/// A `getEffectSpeed` reply as a speed chip: 1 short, 2 medium, 3 and 4 long.
+pub fn speed_from_daemon(v: i32) -> Option<Speed> {
+    match v {
+        1 => Some(Speed::Short),
+        2 => Some(Speed::Medium),
+        3 | 4 => Some(Speed::Long),
+        _ => None,
+    }
+}
+
+/// A `getWaveDir` reply as a direction: 1 left to right, 2 right to left.
+pub fn wave_from_daemon(v: i32) -> Option<WaveDir> {
+    match v {
+        1 => Some(WaveDir::LeftToRight),
+        2 => Some(WaveDir::RightToLeft),
+        _ => None,
+    }
+}
+
 /// Whether the effect takes a user-chosen colour.
 pub fn uses_colour(kind: EffectKind, variant: Variant) -> bool {
     use EffectKind::*;
@@ -208,6 +227,23 @@ mod tests {
         assert_eq!(first_colour(&[]), None);
         assert_eq!(first_colour(&[1, 2]), None);
         assert_eq!(first_colour(&[1, 2, 3, 4, 5, 6]), Some([1, 2, 3]));
+    }
+    #[test]
+    fn daemon_speed_mapping() {
+        assert_eq!(speed_from_daemon(1), Some(Speed::Short));
+        assert_eq!(speed_from_daemon(2), Some(Speed::Medium));
+        assert_eq!(speed_from_daemon(3), Some(Speed::Long));
+        assert_eq!(speed_from_daemon(4), Some(Speed::Long));
+        assert_eq!(speed_from_daemon(0), None);
+        assert_eq!(speed_from_daemon(5), None);
+        assert_eq!(speed_from_daemon(-1), None);
+    }
+    #[test]
+    fn daemon_wave_mapping() {
+        assert_eq!(wave_from_daemon(1), Some(WaveDir::LeftToRight));
+        assert_eq!(wave_from_daemon(2), Some(WaveDir::RightToLeft));
+        assert_eq!(wave_from_daemon(0), None);
+        assert_eq!(wave_from_daemon(3), None);
     }
     #[test]
     fn colour_rules() {

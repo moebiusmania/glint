@@ -23,7 +23,7 @@ fn loads_keyboard() {
     assert_eq!(d.id.name, "Razer Huntsman Mini");
     assert_eq!(d.id.layout.as_deref(), Some("it_IT"));
     assert_eq!(d.caps.matrix, Some((5, 15)));
-    assert!(d.state.zones[0].brightness >= 0.0);
+    assert!(d.state.zones[0].brightness.is_some_and(|b| b >= 0.0));
 }
 
 #[test]
