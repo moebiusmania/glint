@@ -1,0 +1,215 @@
+# Razer Huntsman Mini, 60% ISO. Matrix 5x15; column 0 is unused.
+# Matrix cells follow OpenRGB's Razer Huntsman Mini layout (60% grid shifted right by one column).
+vid_pid = [0x1532, 0x0257]
+
+[[row]]
+keys = [
+  { id = "esc", w = 1.0, m = [0, 1] },
+  { id = "k1", w = 1.0, m = [0, 2] },
+  { id = "k2", w = 1.0, m = [0, 3] },
+  { id = "k3", w = 1.0, m = [0, 4] },
+  { id = "k4", w = 1.0, m = [0, 5] },
+  { id = "k5", w = 1.0, m = [0, 6] },
+  { id = "k6", w = 1.0, m = [0, 7] },
+  { id = "k7", w = 1.0, m = [0, 8] },
+  { id = "k8", w = 1.0, m = [0, 9] },
+  { id = "k9", w = 1.0, m = [0, 10] },
+  { id = "k0", w = 1.0, m = [0, 11] },
+  { id = "minus", w = 1.0, m = [0, 12] },
+  { id = "equal", w = 1.0, m = [0, 13] },
+  { id = "bksp", w = 2.0, m = [0, 14] },
+]
+
+[[row]]
+keys = [
+  { id = "tab", w = 1.5, m = [1, 1] },
+  { id = "q", w = 1.0, m = [1, 2] },
+  { id = "w", w = 1.0, m = [1, 3] },
+  { id = "e", w = 1.0, m = [1, 4] },
+  { id = "r", w = 1.0, m = [1, 5] },
+  { id = "t", w = 1.0, m = [1, 6] },
+  { id = "y", w = 1.0, m = [1, 7] },
+  { id = "u", w = 1.0, m = [1, 8] },
+  { id = "i", w = 1.0, m = [1, 9] },
+  { id = "o", w = 1.0, m = [1, 10] },
+  { id = "p", w = 1.0, m = [1, 11] },
+  { id = "lbr", w = 1.0, m = [1, 12] },
+  { id = "rbr", w = 1.0, m = [1, 13] },
+  { id = "enter", w = 1.5, m = [2, 14] },
+]
+
+[[row]]
+keys = [
+  { id = "caps", w = 1.75, m = [2, 1] },
+  { id = "a", w = 1.0, m = [2, 2] },
+  { id = "s", w = 1.0, m = [2, 3] },
+  { id = "d", w = 1.0, m = [2, 4] },
+  { id = "f", w = 1.0, m = [2, 5] },
+  { id = "g", w = 1.0, m = [2, 6] },
+  { id = "h", w = 1.0, m = [2, 7] },
+  { id = "j", w = 1.0, m = [2, 8] },
+  { id = "k", w = 1.0, m = [2, 9] },
+  { id = "l", w = 1.0, m = [2, 10] },
+  { id = "semi", w = 1.0, m = [2, 11] },
+  { id = "quote", w = 1.0, m = [2, 12] },
+  { id = "hash", w = 1.0, m = [2, 13] },
+  { id = "enter", w = 1.25, m = [2, 14] },
+]
+
+[[row]]
+keys = [
+  { id = "lshift", w = 1.25, m = [3, 1] },
+  { id = "iso", w = 1.0, m = [3, 2] },
+  { id = "z", w = 1.0, m = [3, 3] },
+  { id = "x", w = 1.0, m = [3, 4] },
+  { id = "c", w = 1.0, m = [3, 5] },
+  { id = "v", w = 1.0, m = [3, 6] },
+  { id = "b", w = 1.0, m = [3, 7] },
+  { id = "n", w = 1.0, m = [3, 8] },
+  { id = "m", w = 1.0, m = [3, 9] },
+  { id = "comma", w = 1.0, m = [3, 10] },
+  { id = "period", w = 1.0, m = [3, 11] },
+  { id = "slash", w = 1.0, m = [3, 12] },
+  { id = "rshift", w = 2.75, m = [3, 14] },
+]
+
+[[row]]
+keys = [
+  { id = "lctrl", w = 1.25, m = [4, 1] },
+  { id = "super", w = 1.25, m = [4, 2] },
+  { id = "lalt", w = 1.25, m = [4, 3] },
+  { id = "space", w = 6.25, m = [4, 7] },
+  { id = "ralt", w = 1.25, m = [4, 11] },
+  { id = "fn", w = 1.25, m = [4, 12] },
+  { id = "menu", w = 1.25, m = [4, 13] },
+  { id = "rctrl", w = 1.25, m = [4, 14] },
+]
+
+[labels.it_IT]
+esc = "Esc"
+bksp = "Bksp"
+tab = "Tab"
+enter = "Enter"
+caps = "Caps"
+lshift = "Shift"
+rshift = "Shift"
+lctrl = "Ctrl"
+rctrl = "Ctrl"
+super = "Super"
+lalt = "Alt"
+space = "Space"
+ralt = "AltGr"
+fn = "Fn"
+menu = "Menu"
+comma = ","
+period = "."
+k1 = "1"
+k2 = "2"
+k3 = "3"
+k4 = "4"
+k5 = "5"
+k6 = "6"
+k7 = "7"
+k8 = "8"
+k9 = "9"
+k0 = "0"
+q = "Q"
+w = "W"
+e = "E"
+r = "R"
+t = "T"
+y = "Y"
+u = "U"
+i = "I"
+o = "O"
+p = "P"
+a = "A"
+s = "S"
+d = "D"
+f = "F"
+g = "G"
+h = "H"
+j = "J"
+k = "K"
+l = "L"
+z = "Z"
+x = "X"
+c = "C"
+v = "V"
+b = "B"
+n = "N"
+m = "M"
+minus = "'"
+equal = "ì"
+lbr = "è"
+rbr = "+"
+semi = "ò"
+quote = "à"
+hash = "ù"
+iso = "<"
+slash = "-"
+
+[labels.en_US]
+esc = "Esc"
+bksp = "Bksp"
+tab = "Tab"
+enter = "Enter"
+caps = "Caps"
+lshift = "Shift"
+rshift = "Shift"
+lctrl = "Ctrl"
+rctrl = "Ctrl"
+super = "Super"
+lalt = "Alt"
+space = "Space"
+ralt = "AltGr"
+fn = "Fn"
+menu = "Menu"
+comma = ","
+period = "."
+k1 = "1"
+k2 = "2"
+k3 = "3"
+k4 = "4"
+k5 = "5"
+k6 = "6"
+k7 = "7"
+k8 = "8"
+k9 = "9"
+k0 = "0"
+q = "Q"
+w = "W"
+e = "E"
+r = "R"
+t = "T"
+y = "Y"
+u = "U"
+i = "I"
+o = "O"
+p = "P"
+a = "A"
+s = "S"
+d = "D"
+f = "F"
+g = "G"
+h = "H"
+j = "J"
+k = "K"
+l = "L"
+z = "Z"
+x = "X"
+c = "C"
+v = "V"
+b = "B"
+n = "N"
+m = "M"
+minus = "-"
+equal = "="
+lbr = "["
+rbr = "]"
+semi = ";"
+quote = "'"
+hash = "#"
+iso = "\\"
+slash = "/"
+
