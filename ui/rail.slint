@@ -97,7 +97,9 @@ component DeviceButton inherits Pressable {
         }
         VerticalLayout {
             alignment: center;
-            Dot { background: Theme.accent; }
+            // Accent dot on the selected device only; transparent (not removed)
+            // elsewhere so the names keep the same width.
+            Dot { background: root.item.selected ? Theme.accent : transparent; }
         }
     }
 }
