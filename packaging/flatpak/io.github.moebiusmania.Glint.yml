@@ -1,0 +1,32 @@
+app-id: io.github.moebiusmania.Glint
+runtime: org.freedesktop.Platform
+runtime-version: '25.08'
+sdk: org.freedesktop.Sdk
+sdk-extensions:
+  - org.freedesktop.Sdk.Extension.rust-stable
+command: glint
+finish-args:
+  - --share=ipc
+  - --socket=wayland
+  - --socket=fallback-x11
+  - --device=dri
+  # the OpenRazer daemon on the session bus
+  - --talk-name=org.razer
+modules:
+  - name: glint
+    buildsystem: simple
+    build-options:
+      append-path: /usr/lib/sdk/rust-stable/bin
+      # Cargo fetches the crates during the build, so this is a CI bundle,
+      # not a Flathub submission (which needs vendored sources).
+      build-args:
+        - --share=network
+    build-commands:
+      - cargo build --release --locked
+      - install -Dm755 target/release/glint /app/bin/glint
+      - install -Dm644 data/glint.desktop /app/share/applications/io.github.moebiusmania.Glint.desktop
+      - sed -i 's/^Icon=.*/Icon=io.github.moebiusmania.Glint/' /app/share/applications/io.github.moebiusmania.Glint.desktop
+      - install -Dm644 assets/glint.svg /app/share/icons/hicolor/scalable/apps/io.github.moebiusmania.Glint.svg
+    sources:
+      - type: dir
+        path: ../..

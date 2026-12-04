@@ -1,0 +1,27 @@
+# Builds the Glint pacman package for Arch Linux and CachyOS.
+# CI exports GLINT_VERSION (the tag without its leading v) and puts the
+# source tarball glint-$pkgver.tar.gz next to this file.
+pkgname=glint
+pkgver=${GLINT_VERSION//-/_}
+pkgrel=1
+pkgdesc='Configure Razer keyboards and mice through the OpenRazer daemon'
+arch=(x86_64)
+url='https://github.com/moebiusmania/glint'
+license=(AGPL-3.0-or-later)
+depends=(fontconfig libxkbcommon wayland libglvnd libx11)
+makedepends=(cargo)
+optdepends=('openrazer-daemon: the daemon Glint talks to')
+source=("$pkgname-$pkgver.tar.gz")
+sha256sums=(SKIP)
+
+build() {
+    cd "$pkgname-$pkgver"
+    cargo build --release --locked
+}
+
+package() {
+    cd "$pkgname-$pkgver"
+    install -Dm755 target/release/glint "$pkgdir/usr/bin/glint"
+    install -Dm644 data/glint.desktop "$pkgdir/usr/share/applications/glint.desktop"
+    install -Dm644 assets/glint.svg "$pkgdir/usr/share/icons/hicolor/scalable/apps/glint.svg"
+}
