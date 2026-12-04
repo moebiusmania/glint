@@ -95,6 +95,13 @@ setting (`sync_effects_enabled` in its config) alone.
   cards show what the hardware has. The switch is the daemon's, so it also
   applies to other OpenRazer apps.
 
+## Disclaimer
+
+Glint is an independent project. It is not affiliated with, endorsed by or
+sponsored by Razer Inc., and it doesn't use any official Razer assets. "Razer" and the
+names of its products are trademarks of Razer Inc., used here only to say which
+hardware Glint works with.
+
 ## License
 
 Glint is free software, licensed under the GNU Affero General Public License,
