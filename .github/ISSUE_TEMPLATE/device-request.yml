@@ -1,0 +1,40 @@
+name: Device request
+description: Ask for support for a Razer device
+title: "Device request: "
+labels: ["device-request"]
+body:
+  - type: input
+    id: device
+    attributes:
+      label: Device name
+      description: The model as the OpenRazer daemon reports it.
+      placeholder: Razer Huntsman Mini
+    validations:
+      required: true
+  - type: dropdown
+    id: kind
+    attributes:
+      label: Device type
+      options:
+        - Keyboard
+        - Mouse
+        - Other
+    validations:
+      required: true
+  - type: textarea
+    id: daemon
+    attributes:
+      label: What the daemon reports
+      description: |
+        Output of these commands, with your device's serial in place of `SERIAL`
+        (list serials with `busctl --user call org.razer /org/razer razer.devices getDevices`):
+        `busctl --user call org.razer /org/razer/device/SERIAL razer.device.misc getDeviceName`
+        `busctl --user call org.razer /org/razer/device/SERIAL razer.device.misc getRazerUrls`
+      render: text
+    validations:
+      required: true
+  - type: textarea
+    id: notes
+    attributes:
+      label: Anything else
+      description: Features you care about most (lighting effects, per-key colours, DPI, polling rate) and whether you can test a build.
