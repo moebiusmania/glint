@@ -1,0 +1,230 @@
+// Startup animation: a HUD-style boot sequence played once over the window.
+//
+// One clock drives everything: `t` (ms since the splash was created) is read from
+// animation-tick(), which redraws every frame while read, so the sequence stays in
+// lock-step with the display. Each element only maps `t` to opacity/size/position,
+// no layout work per frame. AppWindow removes the splash via `if` on `finished`, so
+// nothing keeps ticking afterwards.
+
+import { Theme } from "theme.slint";
+
+export component Splash inherits Rectangle {
+    callback finished();
+
+    // Total length; the fade-out takes the last `fade` ms.
+    property <float> total: 1900;
+    property <float> fade: 380;
+
+    property <duration> start;
+    property <float> t: (animation-tick() - root.start) / 1ms;
+
+    init => {
+        root.start = animation-tick();
+    }
+
+    // 0..1 progress of `t` through [a, b].
+    pure function span(a: float, b: float) -> float {
+        return clamp((root.t - a) / (b - a), 0, 1);
+    }
+    pure function ease-out(x: float) -> float {
+        return 1 - pow(1 - x, 3);
+    }
+    pure function ease-in-out(x: float) -> float {
+        return x < 0.5 ? 4 * x * x * x : 1 - pow(-2 * x + 2, 3) / 2;
+    }
+
+    property <float> out: root.ease-in-out(root.span(root.total - root.fade, root.total));
+    property <float> line: root.ease-out(root.span(80, 480));
+    property <float> logo: root.ease-out(root.span(260, 760));
+    property <float> word: root.ease-out(root.span(480, 1000));
+    property <float> load: root.ease-in-out(root.span(620, root.total - root.fade - 60));
+    property <float> hud: root.ease-out(root.span(140, 640));
+    // Brief RGB-split jitter on the wordmark while it locks in.
+    property <bool> glitch: root.t > 520 && root.t < 860 && mod(floor(root.t / 34), 3) != 0;
+    property <length> jitter: root.glitch ? (mod(floor(root.t / 17), 5) - 2) * 2px : 0px;
+
+    background: Theme.bg;
+    opacity: 1 - root.out;
+
+    Timer {
+        interval: root.total * 1ms;
+        triggered => {
+            self.running = false;
+            root.finished();
+        }
+    }
+
+    // Swallow input while it plays.
+    TouchArea { }
+
+    // Accent bloom behind the logo, swelling in then out with the fade.
+    Rectangle {
+        width: 760px * (0.6 + 0.4 * root.logo) * (1 + 0.25 * root.out);
+        height: self.width;
+        x: (parent.width - self.width) / 2;
+        y: parent.height * 0.45 - self.height / 2;
+        opacity: 0.5 * root.logo;
+        background: @radial-gradient(circle, #44d62c22 0%, #44d62c08 35%, transparent 70%);
+    }
+
+    // Horizontal scan line sweeping top to bottom once.
+    Rectangle {
+        property <float> p: root.span(0, 1100);
+        y: parent.height * root.ease-in-out(self.p) - self.height / 2;
+        height: 90px;
+        opacity: self.p > 0 && self.p < 1 ? 0.6 : 0;
+        background: @linear-gradient(180deg, transparent 0%, #44d62c10 80%, #44d62c55 100%);
+    }
+
+    // HUD corner brackets, sliding in from the edges.
+    property <length> inset: 28px + 40px * (1 - root.hud);
+    property <length> arm: 36px;
+    for c in [{ x: 0, y: 0 }, { x: 1, y: 0 }, { x: 0, y: 1 }, { x: 1, y: 1 }]: Rectangle {
+        x: c.x == 0 ? root.inset : parent.width - root.inset - root.arm;
+        y: c.y == 0 ? root.inset : parent.height - root.inset - root.arm;
+        width: root.arm;
+        height: root.arm;
+        opacity: root.hud * 0.8;
+        Rectangle {
+            x: 0;
+            y: c.y == 0 ? 0 : parent.height - 2px;
+            height: 2px;
+            background: Theme.accent;
+        }
+        Rectangle {
+            x: c.x == 0 ? 0 : parent.width - 2px;
+            y: 0;
+            width: 2px;
+            background: Theme.accent;
+        }
+    }
+
+    // Logo, revealed left to right behind a bright edge.
+    property <length> logo-w: 88px;
+    property <length> logo-h: 72px;
+    logo := Rectangle {
+        width: root.logo-w;
+        height: root.logo-h;
+        x: (parent.width - self.width) / 2;
+        y: parent.height * 0.45 - self.height - 18px;
+        Rectangle {
+            x: 0;
+            width: parent.width * root.logo;
+            clip: true;
+            Path {
+                x: 0;
+                width: root.logo-w;
+                height: root.logo-h;
+                viewbox-width: 22;
+                viewbox-height: 18;
+                commands: "M2 17 8 1h3L5 17zM9 17l6-16h3l-6 16z";
+                fill: Theme.accent;
+            }
+            Path {
+                x: 0;
+                width: root.logo-w;
+                height: root.logo-h;
+                viewbox-width: 22;
+                viewbox-height: 18;
+                commands: "M16 17l2.5-6.5h3L19 17z";
+                fill: Theme.text;
+            }
+        }
+        // Reveal edge.
+        Rectangle {
+            x: parent.width * root.logo - 1px;
+            width: 2px;
+            height: parent.height + 16px;
+            y: -8px;
+            opacity: root.logo > 0 && root.logo < 1 ? 1 : 0;
+            background: #b6ff9f;
+        }
+    }
+
+    // Wordmark: tracking tightens as it fades in, with an RGB-split glitch.
+    property <length> word-y: root.height * 0.45 + 2px;
+    property <length> tracking: 6px + 22px * (1 - root.word);
+    for layer in [{ col: #ff2e88, dx: -1 }, { col: #2ee6ff, dx: 1 }]: Text {
+        x: (parent.width - self.width) / 2 + layer.dx * root.jitter;
+        y: root.word-y;
+        text: "GLINT";
+        font-family: Theme.heading-font;
+        font-weight: 700;
+        font-size: 40px;
+        letter-spacing: root.tracking;
+        color: layer.col;
+        opacity: root.glitch ? 0.7 : 0;
+    }
+    Text {
+        x: (parent.width - self.width) / 2;
+        y: root.word-y;
+        text: "GLINT";
+        font-family: Theme.heading-font;
+        font-weight: 700;
+        font-size: 40px;
+        letter-spacing: root.tracking;
+        color: Theme.text;
+        opacity: root.word;
+    }
+
+    // Scan line under the wordmark: grows out from the centre.
+    Rectangle {
+        width: 320px * root.line;
+        height: 1px;
+        x: (parent.width - self.width) / 2;
+        y: root.word-y + 64px;
+        background: @linear-gradient(90deg, transparent 0%, Theme.accent 50%, transparent 100%);
+    }
+
+    // Boot status and progress bar.
+    property <length> bar-w: 240px;
+    Rectangle {
+        width: root.bar-w;
+        height: 2px;
+        x: (parent.width - self.width) / 2;
+        y: root.word-y + 92px;
+        opacity: root.word;
+        background: Theme.off;
+        Rectangle {
+            x: 0;
+            width: parent.width * root.load;
+            background: Theme.accent;
+        }
+        // Glowing head of the bar.
+        Rectangle {
+            x: parent.width * root.load - 12px;
+            width: 24px;
+            height: 6px;
+            y: -2px;
+            opacity: root.load > 0 && root.load < 1 ? 1 : 0;
+            border-radius: 3px;
+            background: @radial-gradient(circle, #b6ff9f 0%, #44d62c66 45%, transparent 75%);
+        }
+    }
+    Text {
+        width: root.bar-w;
+        x: (parent.width - self.width) / 2;
+        y: root.word-y + 104px;
+        opacity: root.word * 0.9;
+        font-family: Theme.heading-font;
+        font-weight: 500;
+        font-size: 11px;
+        letter-spacing: 2px;
+        color: Theme.muted;
+        horizontal-alignment: left;
+        text: root.load < 0.4 ? "INITIALIZING" : root.load < 0.8 ? "LINKING DEVICES" : "SYSTEMS ONLINE";
+    }
+    Text {
+        width: root.bar-w;
+        x: (parent.width - self.width) / 2;
+        y: root.word-y + 104px;
+        opacity: root.word * 0.9;
+        font-family: Theme.heading-font;
+        font-weight: 600;
+        font-size: 11px;
+        letter-spacing: 1px;
+        color: root.load >= 1 ? Theme.accent : Theme.soft;
+        horizontal-alignment: right;
+        text: floor(root.load * 100) + "%";
+    }
+}
