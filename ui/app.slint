@@ -8,6 +8,7 @@ import { KeyItem, KeyRow, KeyboardStage } from "keyboard.slint";
 import { ZoneItem, MouseStage } from "mouse.slint";
 import { PerformanceTab } from "performance.slint";
 import { FxItem, EffectCard, ColourCard, BrightnessCard } from "cards.slint";
+import { Splash } from "splash.slint";
 
 export { DeviceItem, TabId, TabItem, InfoRow, FxKind, KeyItem, KeyRow, ZoneItem, FxItem }
 
@@ -262,6 +263,9 @@ export component AppWindow inherits Window {
     default-font-family: Theme.body-font;
     default-font-size: 14px;
 
+    // Startup animation, removed from the tree once it has played.
+    property <bool> splash-done;
+
     changed tab => {
         // An error belongs to the tab that caused it.
         root.card-error = "";
@@ -362,6 +366,10 @@ export component AppWindow inherits Window {
                     }
                 }
             }
+        }
+
+        if !root.splash-done: Splash {
+            finished => { root.splash-done = true; }
         }
     }
 
