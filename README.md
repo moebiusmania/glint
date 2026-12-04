@@ -1,5 +1,11 @@
 # Glint
 
+> [!WARNING]
+> For now Glint only handles two specific devices: the Razer Huntsman Mini and
+> the Razer DeathAdder V2. The OpenRazer daemon supports many more; they just
+> have to be added one by one. If you want another device supported,
+> [open an issue](https://github.com/moebiusmania/glint/issues/new) to request it.
+
 Glint is a desktop app for configuring Razer keyboards and mice on Linux. It
 is a client for the [OpenRazer](https://openrazer.github.io/) daemon: it shows
 your devices and sets their lighting effects, colours and brightness, per-key
