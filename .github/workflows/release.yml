@@ -11,7 +11,7 @@ jobs:
   appimage:
     runs-on: ubuntu-22.04 # oldest glibc we can get, so the AppImage runs widely
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@v2
       - run: sudo apt-get update && sudo apt-get install -y --no-install-recommends libfontconfig-dev pkg-config file
@@ -32,7 +32,7 @@ jobs:
             --icon-file assets/glint.svg \
             --output appimage
           mv Glint-*.AppImage "Glint-${GITHUB_REF_NAME#v}-x86_64.AppImage"
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: appimage
           path: Glint-*.AppImage
@@ -45,7 +45,7 @@ jobs:
     steps:
       - name: Install tools
         run: pacman -Syu --noconfirm git sudo
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - run: packaging/set-version.sh "$GITHUB_REF_NAME"
       - name: Build the package
         run: |
@@ -57,7 +57,7 @@ jobs:
           echo 'builder ALL=(ALL) NOPASSWD: ALL' > /etc/sudoers.d/builder
           chown -R builder "$GITHUB_WORKSPACE"
           su builder -c "cd '$GITHUB_WORKSPACE/packaging/arch' && GLINT_VERSION='$version' makepkg -sf --noconfirm"
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: arch
           path: packaging/arch/*.pkg.tar.zst
@@ -69,14 +69,14 @@ jobs:
       image: ghcr.io/flathub-infra/flatpak-github-actions:freedesktop-25.08
       options: --privileged
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - run: packaging/set-version.sh "$GITHUB_REF_NAME"
       - uses: flatpak/flatpak-github-actions/flatpak-builder@v6
         with:
           bundle: Glint-${{ github.ref_name }}.flatpak
           manifest-path: packaging/flatpak/io.github.moebiusmania.Glint.yml
           cache-key: flatpak-${{ github.sha }}
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: flatpak
           path: Glint-*.flatpak
@@ -88,7 +88,7 @@ jobs:
     permissions:
       contents: write
     steps:
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v8
         with:
           path: dist
           merge-multiple: true
