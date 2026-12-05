@@ -13,6 +13,7 @@ makedepends=(cargo)
 optdepends=('openrazer-daemon: the daemon Glint talks to')
 source=("$pkgname-$pkgver.tar.gz")
 sha256sums=(SKIP)
+options=(!debug) # no separate glint-debug package
 
 build() {
     cd "$pkgname-$pkgver"
